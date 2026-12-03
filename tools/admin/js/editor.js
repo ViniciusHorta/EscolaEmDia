@@ -233,15 +233,15 @@
 
   function renderQuestions() {
     const qs = ed.content.questions;
-    $('qList').innerHTML = qs.length ? qs.map((q, i) => qCard(q, i, qs.length)).join('')
+    $('qList').innerHTML = qs.length ? qs.map((q, i) => qCard(q, i, qs.length, qs[i - 1])).join('')
       : '<div class="empty">Sem perguntas. Adiciona abaixo ou gera-as com a IA.</div>';
     validate();
   }
 
-  function qCard(q, i, total) {
+  function qCard(q, i, total, prev) {
     const typeOpts = Object.entries(A.typeLabel).map(([v, l]) => `<option value="${v}" ${q.type === v ? 'selected' : ''}>${l}</option>`).join('');
     let body = `<textarea data-f="prompt" rows="2" placeholder="${q.type === 'true_false' ? 'Afirmação (a criança decide se é verdadeira ou falsa)' : 'Enunciado da pergunta'}">${esc(q.prompt || '')}</textarea>`;
-    body += imageBlock(q);
+    body += imageBlock(q, prev);
     if (q.type === 'multiple-choice') {
       const opts = Array.isArray(q.options) ? q.options : [];
       body += `<div class="opts">` + opts.map((o, j) => `
@@ -286,7 +286,14 @@
         <span class="hint" style="margin:0">A imagem gerada substitui a atual (grava a ficha para a guardar). Enviar uma imagem tua tira este pedido.</span></div></div>`;
   }
 
-  function imageBlock(q) {
+  // Botão para replicar a imagem (e o texto alternativo) da pergunta anterior.
+  function prevImageButton(q, prev) {
+    if (!prev || !prev.image || !prev.image.path) return '';
+    if (q.image && q.image.path === prev.image.path) return '';
+    return `<button class="sm secondary" data-act="img-prev" title="Usa a mesma imagem e o mesmo texto alternativo da pergunta anterior">⤵ Usar imagem da pergunta anterior</button>`;
+  }
+
+  function imageBlock(q, prev) {
     if (q.image && q.image.path) {
       return imageRequestBlock(q) + `<div class="q-img">
         <img src="${esc(A.imageUrl(q.image.path))}" alt="${esc(q.image.alt || '')}" loading="lazy">
@@ -294,10 +301,10 @@
           <label class="small">Descrição da imagem <span class="muted">(para leitores de ecrã)</span></label>
           <input type="text" data-f="image-alt" maxlength="300" value="${esc(q.image.alt || '')}" placeholder="Ex.: Três maçãs vermelhas numa mesa">
           <div class="row"><label class="sm secondary btn-file">Trocar imagem<input type="file" data-f="image-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
-          <button class="sm secondary" data-act="img-del">Remover imagem</button></div>
+          <button class="sm secondary" data-act="img-del">Remover imagem</button>${prevImageButton(q, prev)}</div>
         </div></div>`;
     }
-    return imageRequestBlock(q) + `<div class="row q-img-add"><label class="sm secondary btn-file">🖼 Adicionar imagem<input type="file" data-f="image-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+    return imageRequestBlock(q) + `<div class="row q-img-add"><label class="sm secondary btn-file">🖼 Adicionar imagem<input type="file" data-f="image-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>${prevImageButton(q, prev)}
       <span class="hint" style="margin:0">Opcional · PNG, JPEG, WebP ou GIF · fotos grandes são reduzidas</span></div>`;
   }
 
@@ -658,6 +665,15 @@
           qs.splice(i, 1); changed({ questions: true }); return;
         // Só tira a imagem da pergunta; o ficheiro fica no bucket (versões antigas podem usá-lo).
         case 'img-del': delete qs[i].image; changed({ questions: true }); return;
+        case 'img-prev': {
+          const src = i > 0 && qs[i - 1].image;
+          if (!src || !src.path) return;
+          if (qs[i].image && qs[i].image.path && !A.isPlaceholderImage(qs[i].image)
+            && !confirm(`Substituir a imagem da pergunta ${i + 1} pela da pergunta anterior?`)) return;
+          qs[i].image = { ...src };
+          if (!A.isPlaceholderImage(src)) delete qs[i].imageRequest; // já tem imagem verdadeira
+          changed({ questions: true }); return;
+        }
         case 'img-copy': A.copy(A.imageStylePrompt(qs[i].imageRequest.description, ed.year), btn, 'Copiado ✓'); return;
         case 'img-ai': generateQuestionImage(i, btn); return;
         case 'opt-add': { const q = qs[i]; q.options.push({ id: newOptionId(q), text: '' }); changed({ questions: true });
