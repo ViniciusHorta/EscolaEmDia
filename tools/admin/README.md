@@ -73,8 +73,9 @@ Não publicar esta página: com a chave `service_role` tem acesso total à base.
   1. Pede o URL e a chave `service_role` legacy do destino (só em memória).
   2. Compara as duas bases e lista só as fichas da **origem** que não existem no destino ou estão diferentes
      (perguntas, temas, Free/Premium, conteúdos da grade, publicação), por disciplina › ano › tema. O que só existe
-     no destino não aparece; fichas arquivadas não se migram. Fichas com título repetido (mesma disciplina e ano)
-     ficam bloqueadas até se mudar o título.
+     no destino não aparece. Fichas arquivadas, na origem ou no destino, ficam de fora: não se migram, não contam
+     como título repetido e nunca são atualizadas (uma ficha ativa da origem cujo par no destino está arquivado é
+     criada como nova). Fichas com título repetido (mesma disciplina e ano) ficam bloqueadas até se mudar o título.
   3. Escolhes as fichas (uma a uma ou o grupo inteiro) e «Migrar selecionadas»: copia as imagens das perguntas
      (mesmo caminho no bucket; as que já existem não são substituídas), cria temas e conteúdos em falta e grava a ficha —
      publicada se está publicada na origem; uma ficha que já existe ganha uma versão nova.

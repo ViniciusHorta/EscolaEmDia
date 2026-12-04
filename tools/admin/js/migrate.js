@@ -75,13 +75,16 @@
   const contentKeys = (cs) => (cs || []).map((c) => `${c.topic}›${c.name}`);
 
   async function compare() {
-    const [src] = await Promise.all([A.rpcOn(A.state, 'admin_worksheet_digests'), loadTarget()]);
+    const [all] = await Promise.all([A.rpcOn(A.state, 'admin_worksheet_digests'), loadTarget()]);
+    // Arquivadas ficam de fora dos dois lados: não se migram, não contam como duplicadas
+    // e não servem de destino (gravar nelas voltava a publicá-las).
+    const active = (list) => (list || []).filter((d) => d.status !== 'archived');
+    const src = active(all), tgtActive = active(tgt.digests);
     const count = (list) => list.reduce((m, d) => m.set(wsKey(d), (m.get(wsKey(d)) || 0) + 1), new Map());
-    const srcCount = count(src), tgtCount = count(tgt.digests);
-    const tgtBy = new Map(tgt.digests.map((d) => [wsKey(d), d]));
+    const srcCount = count(src), tgtCount = count(tgtActive);
+    const tgtBy = new Map(tgtActive.map((d) => [wsKey(d), d]));
     rows = [];
     for (const d of src) {
-      if (d.status === 'archived') continue; // arquivar não se migra
       const k = wsKey(d), t = tgtBy.get(k);
       const errors = [];
       if (srcCount.get(k) > 1) errors.push('Há mais de uma ficha com este título, disciplina e ano na origem. Muda o título de uma delas.');
@@ -132,7 +135,7 @@
         <button class="sm ghost" id="migDisconnect">Trocar destino</button>
       </div>
       <p class="hint mt" style="margin-top:12px">Fichas da origem que <b>não existem</b> no destino ou que estão <b>diferentes</b> (perguntas, temas, Free/Premium,
-        conteúdos da grade ou publicação). O que só existe no destino não aparece. Fichas arquivadas não se migram.
+        conteúdos da grade ou publicação). O que só existe no destino não aparece. Fichas arquivadas (na origem ou no destino) são ignoradas.
         Ao migrar: as imagens das perguntas são copiadas, temas e conteúdos em falta são criados, e a ficha fica
         <b>publicada se está publicada na origem</b> (no destino, uma ficha que já existe ganha uma versão nova).</p>
       <div class="filters" style="grid-template-columns: 2fr 1fr">
