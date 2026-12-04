@@ -144,11 +144,20 @@ window.A = window.A || {};
   };
 
   // Estilo comum das ilustrações (ver docs/revisoes/imagens-portugues-1ano.md) + descrição da cena.
-  A.imageStylePrompt = (description, year) => `Ilustração para um livro infantil de crianças de ${Number(year) + 5} anos. ` +
-    'Estilo desenho à mão com cores suaves e alegres, traço simples com contornos limpos, formas arredondadas, ' +
-    'fundo simples e pouco detalhado para não distrair. Composição clara, com o elemento principal grande e ao centro. ' +
-    'Sem texto, sem letras, sem números (exceto se a descrição os pedir), sem logótipos nem marcas. Formato quadrado 1:1. ' +
-    `Deve ler-se bem num ecrã de telemóvel.\n\nCena: ${description}`;
+  // req: { description, text? } (ou só a descrição). Com "text", a imagem mostra exatamente esse texto e nenhum outro.
+  A.imageStylePrompt = (req, year) => {
+    const description = typeof req === 'string' ? req : (req && req.description) || '';
+    const text = typeof req === 'object' && req && typeof req.text === 'string' ? req.text.trim() : '';
+    const textRule = text
+      ? `A imagem tem de mostrar escrito, bem legível, em letras de imprensa grandes e nítidas, exatamente: «${text}». ` +
+        'Escreve-o sem erros, tal e qual, e não acrescentes nenhum outro texto, letra ou número. Sem logótipos nem marcas. '
+      : 'Sem texto, sem letras, sem números (exceto se a descrição os pedir), sem logótipos nem marcas. ';
+    return `Ilustração para um livro infantil de crianças de ${Number(year) + 5} anos. ` +
+      'Estilo desenho à mão com cores suaves e alegres, traço simples com contornos limpos, formas arredondadas, ' +
+      'fundo simples e pouco detalhado para não distrair. Composição clara, com o elemento principal grande e ao centro. ' +
+      textRule + 'Formato quadrado 1:1. ' +
+      `Deve ler-se bem num ecrã de telemóvel.\n\nCena: ${description}` + (text ? `\n\nTexto na imagem: «${text}»` : '');
+  };
 
   // Reduz fotos grandes (lado maior até 1600 px, WebP). GIF fica como está para não perder a animação.
   async function shrinkImage(file) {

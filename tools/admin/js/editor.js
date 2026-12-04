@@ -280,7 +280,7 @@
     const r = q.imageRequest;
     if (!r || typeof r !== 'object' || !r.description) return '';
     return `<div class="img-req"><b>📝 Imagem a criar</b>${A.isPlaceholderImage(q.image) ? ' <span class="badge warn">Imagem provisória: troca antes de publicar</span>' : ''}
-      <div class="small">${esc(r.description)}</div>
+      <div class="small">${esc(r.description)}</div>${r.text ? `<div class="small">✏️ Texto na imagem: <b>${esc(r.text)}</b></div>` : ''}
       <div class="row"><button class="sm" data-act="img-ai">✨ ${A.isPlaceholderImage(q.image) || !q.image ? 'Gerar imagem com IA' : 'Gerar outra com IA'}</button>
         <button class="sm secondary" data-act="img-copy">Copiar descrição (com o estilo)</button>
         <span class="hint" style="margin:0">A imagem gerada substitui a atual (grava a ficha para a guardar). Enviar uma imagem tua tira este pedido.</span></div></div>`;
@@ -317,7 +317,7 @@
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = 'A gerar…';
     try {
-      const blob = await A.images.generate(A.imageStylePrompt(q.imageRequest.description, ed.year));
+      const blob = await A.images.generate(A.imageStylePrompt(q.imageRequest, ed.year));
       const base = A.questionImageBase({ subject: A.subject(ed.subjectId)?.name || '', year: ed.year, title: ed.title, questionId: q.id });
       const path = await A.uploadImage(blob, base);
       const alt = (q.image && !A.isPlaceholderImage(q.image) && q.image.alt) || q.imageRequest.alt || (q.image && q.image.alt) || '';
@@ -671,7 +671,7 @@
           if (!A.isPlaceholderImage(src)) delete qs[i].imageRequest; // já tem imagem verdadeira
           changed({ questions: true }); return;
         }
-        case 'img-copy': A.copy(A.imageStylePrompt(qs[i].imageRequest.description, ed.year), btn, 'Copiado ✓'); return;
+        case 'img-copy': A.copy(A.imageStylePrompt(qs[i].imageRequest, ed.year), btn, 'Copiado ✓'); return;
         case 'img-ai': generateQuestionImage(i, btn); return;
         case 'opt-add': { const q = qs[i]; q.options.push({ id: newOptionId(q), text: '' }); changed({ questions: true });
           const inputs = document.querySelectorAll(`.q-card[data-q="${i}"] [data-f=opt-text]`); inputs[inputs.length - 1].focus(); return; }

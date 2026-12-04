@@ -88,7 +88,7 @@ Não publicar esta página: com a chave `service_role` tem acesso total à base.
   o prompt leva as regras por ciclo, o conteúdo/tema e as perguntas já existentes no conteúdo (para não repetir).
   Respostas inválidas são pedidas de novo uma vez. Títulos «‹conteúdo› - NN» (próximo número livre); cada ficha fica ligada ao conteúdo.
   Perguntas que pedem imagem ficam com a **imagem provisória** (`_sistema/imagem-provisoria.png`, criada no bucket na 1.ª vez) e
-  `"imageRequest": {"description", "alt"}`; a ficha fica em **rascunho**. No editor aparece a descrição (botão para copiar com o estilo base);
+  `"imageRequest": {"description", "text"?, "alt"}` ("text" = letras/palavras que têm de aparecer escritas na imagem); a ficha fica em **rascunho**. No editor aparece a descrição (botão para copiar com o estilo base);
   ao enviar uma imagem tua o pedido desaparece. **✨ Gerar imagem com IA** manda a descrição + estilo base à Pollinations
   (Configurações › ✨ IA, secção Pollinations: chave, modelo — por omissão `black-forest-labs/flux.1.1-pro` — e limite diário, guardados só neste navegador)
   e substitui a imagem atual (o pedido fica, para gerar outra).
