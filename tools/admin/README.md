@@ -88,8 +88,9 @@ Não publicar esta página: com a chave `service_role` tem acesso total à base.
   Respostas inválidas são pedidas de novo uma vez. Títulos «‹conteúdo› - NN» (próximo número livre); cada ficha fica ligada ao conteúdo.
   Perguntas que pedem imagem ficam com a **imagem provisória** (`_sistema/imagem-provisoria.png`, criada no bucket na 1.ª vez) e
   `"imageRequest": {"description", "alt"}`; a ficha fica em **rascunho**. No editor aparece a descrição (botão para copiar com o estilo base);
-  ao enviar uma imagem tua o pedido desaparece. **✨ Gerar imagem com IA** manda a descrição + estilo base ao «Modelo de imagens»
-  (Configurações › Gemini; por omissão `gemini-2.5-flash-image`) e substitui a imagem atual (o pedido fica, para gerar outra).
+  ao enviar uma imagem tua o pedido desaparece. **✨ Gerar imagem com IA** manda a descrição + estilo base à Pollinations
+  (Configurações › ✨ IA, secção Pollinations: chave, modelo — por omissão `black-forest-labs/flux.1.1-pro` — e limite diário, guardados só neste navegador)
+  e substitui a imagem atual (o pedido fica, para gerar outra).
   Não é possível publicar com imagens provisórias.
 
 ## Estrutura
@@ -102,6 +103,8 @@ Não publicar esta página: com a chave `service_role` tem acesso total à base.
 - `js/transfer.js` — exportar/importar fichas entre ambientes
 - `js/migrate.js` — migração de fichas e imagens para outra base
 - `js/gemini.js` — configuração, chamadas e contagem de uso do Gemini
+- `js/pending-images.js` — Imagens pendentes: todas as perguntas com imagem provisória numa lista; colar (Cmd+V), arrastar ou gerar, e a ficha grava-se logo como rascunho
+- `js/pollinations.js` — imagens com IA (Pollinations): chave, modelo, limite diário e chamadas
 - `js/ai-generate.js` — gerar fichas com IA a partir da Cobertura
 - `js/coverage.js` — cobertura do catálogo; a matriz curricular e os mínimos (`MIN_FREE`, `MIN_PREMIUM`) estão no topo do ficheiro
 - `js/reports.js` — relatos de problemas em perguntas

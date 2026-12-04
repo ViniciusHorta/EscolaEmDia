@@ -6,7 +6,7 @@
   const G = A.gemini = {};
   const API = 'https://generativelanguage.googleapis.com/v1beta';
   const LS = { cfg: 'escolaemdia.admin.gemini', usage: 'escolaemdia.admin.gemini.usage' };
-  const DEFAULTS = { token: '', model: 'gemini-3.8-flash', imageModel: 'gemini-2.5-flash-image', rpm: 10, rpd: 250 };
+  const DEFAULTS = { token: '', model: 'gemini-3.8-flash', rpm: 10, rpd: 250 };
 
   const read = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* armazenamento bloqueado */ } };
@@ -46,16 +46,20 @@
   G.renderBar = () => {
     const bar = $('aiBar');
     if (!bar) return;
-    bar.hidden = !G.ready();
+    const img = A.images && A.images.ready();
+    bar.hidden = !G.ready() && !img;
     if (bar.hidden) return;
     const c = G.config(), s = G.stats();
     const limited = lastLimit && Date.now() - lastLimit.at < 5 * 60000;
-    bar.innerHTML = `<button class="ai-bar-in" data-tab-link="gemini" title="Contado por este admin neste navegador (a API não informa a quota restante). Clica para configurar.">
-      <b>✨ Gemini</b><span class="muted">${esc(c.model)}</span>
+    const ic = img && A.images.config(), done = img && A.images.today();
+    bar.innerHTML = `<button class="ai-bar-in" data-tab-link="gemini" title="Contado por este admin neste navegador (as APIs não informam a quota restante). Clica para configurar.">
+      ${G.ready() ? `<b>✨ Gemini</b><span class="muted">${esc(c.model)}</span>
       <span class="badge ${level(s.minute, c.rpm)}">${s.minute}/${c.rpm || '∞'} por minuto</span>
       <span class="badge ${level(s.day, c.rpd)}">${s.day}/${c.rpd || '∞'} hoje</span>
       <span class="badge grey">${fmtK(s.tokens)} tokens hoje</span>
-      ${limited ? `<span class="badge err">Limite atingido: ${esc(lastLimit.text)}</span>` : ''}
+      ${limited ? `<span class="badge err">Limite atingido: ${esc(lastLimit.text)}</span>` : ''}` : ''}
+      ${img ? `<b>🎨 Imagens</b><span class="muted">${esc(ic.model)}</span>
+      <span class="badge ${level(done, ic.perDay)}">${done}/${ic.perDay || '∞'} imagens hoje</span>` : ''}
     </button>`;
   };
 
@@ -157,25 +161,6 @@
     return { text, usage: data.usageMetadata || {} };
   };
 
-  // Gera uma imagem quadrada com o modelo de imagens. Devolve um Blob (PNG/JPEG/WebP).
-  G.generateImage = async (prompt, { onWait, onRetry } = {}) => {
-    const { imageModel } = G.config();
-    const data = await generateContent(imageModel, {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '1:1' } },
-    }, { onWait, onRetry });
-    const cand = data.candidates?.[0];
-    const part = (cand?.content?.parts || []).find((p) => (p.inlineData || p.inline_data)?.data);
-    if (!part) {
-      const said = (cand?.content?.parts || []).map((p) => p.text || '').join(' ').trim();
-      if (said) throw new GeminiError('O Gemini não gerou imagem: ' + said.slice(0, 300));
-      throw noContent(data, cand);
-    }
-    const inline = part.inlineData || part.inline_data;
-    const bytes = Uint8Array.from(atob(inline.data), (c) => c.charCodeAt(0));
-    return new Blob([bytes], { type: inline.mimeType || inline.mime_type || 'image/png' });
-  };
-
   // ---------- Configurações › Gemini ----------
   let models = null;
 
@@ -201,10 +186,6 @@
           ${models ? `<select id="gModel">${models.map((m) => `<option value="${esc(m.id)}" ${m.id === c.model ? 'selected' : ''}>${esc(m.label)} (${esc(m.id)})</option>`).join('')}
             ${models.some((m) => m.id === c.model) ? '' : `<option value="${esc(c.model)}" selected>${esc(c.model)}</option>`}</select>`
             : `<input id="gModel" value="${esc(c.model)}" spellcheck="false">`}</div>
-        <div class="field"><label for="gImageModel">Modelo de imagens</label>
-          ${models ? `<select id="gImageModel">${models.map((m) => `<option value="${esc(m.id)}" ${m.id === c.imageModel ? 'selected' : ''}>${esc(m.label)} (${esc(m.id)})</option>`).join('')}
-            ${models.some((m) => m.id === c.imageModel) ? '' : `<option value="${esc(c.imageModel)}" selected>${esc(c.imageModel)}</option>`}</select>`
-            : `<input id="gImageModel" value="${esc(c.imageModel)}" spellcheck="false">`}</div>
         <div class="field"><label for="gRpm">Pedidos por minuto (RPM)</label><input id="gRpm" type="number" min="0" value="${c.rpm}"></div>
         <div class="field"><label for="gRpd">Pedidos por dia (RPD)</label><input id="gRpd" type="number" min="0" value="${c.rpd}"></div>
       </div>
@@ -231,8 +212,7 @@
     $('gSaveCfg').onclick = () => {
       const model = $('gModel').value.trim();
       if (!model) { A.toast('warn', 'Indica o modelo.'); return; }
-      const imageModel = $('gImageModel').value.trim() || DEFAULTS.imageModel;
-      G.saveConfig({ model, imageModel, rpm: Math.max(0, Number($('gRpm').value) || 0), rpd: Math.max(0, Number($('gRpd').value) || 0) });
+      G.saveConfig({ model, rpm: Math.max(0, Number($('gRpm').value) || 0), rpd: Math.max(0, Number($('gRpd').value) || 0) });
       G.render(); A.toast('ok', 'Configuração do Gemini guardada.');
     };
   };

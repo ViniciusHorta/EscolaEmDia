@@ -308,19 +308,16 @@
       <span class="hint" style="margin:0">Opcional · PNG, JPEG, WebP ou GIF · fotos grandes são reduzidas</span></div>`;
   }
 
-  // Gera a imagem da pergunta com o Gemini (descrição + estilo base) e substitui a atual. O pedido fica, para gerar outra.
+  // Gera a imagem da pergunta com a Pollinations (descrição + estilo base) e substitui a atual. O pedido fica, para gerar outra.
   async function generateQuestionImage(i, btn) {
     const q = ed.content.questions[i];
     if (!q || !q.imageRequest) return;
-    if (!A.gemini.ready()) { A.toast('warn', 'Configura primeiro o token do Gemini em Configurações › ✨ Gemini.'); return; }
+    if (!A.images.ready()) { A.toast('warn', 'Configura primeiro a chave da Pollinations em Configurações › ✨ IA.'); return; }
     if (!ed.title.trim()) { A.toast('warn', 'Indica primeiro o título da ficha: faz parte do nome da imagem.'); return; }
     const label = btn.textContent;
-    btn.disabled = true; btn.textContent = 'A gerar… (pode levar 1 min)';
+    btn.disabled = true; btn.textContent = 'A gerar…';
     try {
-      const blob = await A.gemini.generateImage(A.imageStylePrompt(q.imageRequest.description, ed.year), {
-        onRetry: (s, n, max) => { btn.textContent = `Modelo sobrecarregado; tentativa ${n}/${max} em ${s} s…`; },
-        onWait: (s) => { btn.textContent = `À espera do limite por minuto (${s} s)…`; },
-      });
+      const blob = await A.images.generate(A.imageStylePrompt(q.imageRequest.description, ed.year));
       const base = A.questionImageBase({ subject: A.subject(ed.subjectId)?.name || '', year: ed.year, title: ed.title, questionId: q.id });
       const path = await A.uploadImage(blob, base);
       const alt = (q.image && !A.isPlaceholderImage(q.image) && q.image.alt) || q.imageRequest.alt || (q.image && q.image.alt) || '';
