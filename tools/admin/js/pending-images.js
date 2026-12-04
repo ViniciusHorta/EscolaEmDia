@@ -197,7 +197,7 @@
     if (!hit || !hit.row.req) return;
     btn.disabled = true; btn.textContent = 'A gerar…';
     try {
-      const blob = await A.images.generate(A.imageStylePrompt(hit.row.req.description, hit.it.data.latest.schoolYear));
+      const blob = await A.images.generate(A.imageStylePrompt(hit.row.req, hit.it.data.latest.schoolYear));
       apply(wsId, qid, blob);
     } catch (e) { A.fail(e); btn.disabled = false; btn.textContent = '✨ Gerar com IA'; }
   }
@@ -221,7 +221,7 @@
       if (!rowEl) return;
       const { ws, q } = rowEl.dataset, hit = findRow(key(ws, q));
       if (act === 'copy' && hit) {
-        A.copy(A.imageStylePrompt(hit.row.req.description, hit.it.data.latest.schoolYear), el, 'Copiado ✓');
+        A.copy(A.imageStylePrompt(hit.row.req, hit.it.data.latest.schoolYear), el, 'Copiado ✓');
         if (selected !== key(ws, q)) { selected = key(ws, q); setTimeout(render, 1700); }
         return;
       }

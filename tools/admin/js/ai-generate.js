@@ -52,15 +52,24 @@ Regras de conteúdo:
 ${avoid.length ? `• NÃO repitas nem reformules estas perguntas, que já existem noutras fichas deste conteúdo:\n${avoid.map((p) => `  - ${p}`).join('\n')}\n` : ''}${extra ? `\nIndicações adicionais: ${extra}\n` : ''}
 Imagens:
 • Só pede imagem numa pergunta quando ela ajuda MESMO a perceber ou a responder (observar uma cena, uma figura, uma capa, um gráfico simples). Se não for preciso, não peças. No máximo ${maxImages} imagem(ns) nesta ficha.
-• Numa pergunta com imagem, acrescenta "imageRequest": { "description": "descrição completa da cena para gerar ou procurar a imagem", "alt": "texto alternativo curto para leitores de ecrã (até 200 caracteres)" }.
-• A descrição diz tudo o que a imagem tem de mostrar (e o que NÃO pode mostrar, se a resposta depender disso). Sem texto nem letras na imagem; números só se forem essenciais (diz quais).
-• O enunciado dessa pergunta refere a imagem (ex.: «Observa a imagem.») e não a descreve com emojis.
+• Numa pergunta com imagem, acrescenta "imageRequest": { "description": "descrição completa da cena para gerar ou procurar a imagem", "text": "texto exato que tem de aparecer escrito na imagem (só se for preciso; senão omite)", "alt": "texto alternativo curto para leitores de ecrã (até 200 caracteres)" }.
+• A descrição diz tudo o que a imagem tem de mostrar (e o que NÃO pode mostrar, se a resposta depender disso).
+• Por omissão a imagem não tem texto nem letras. Se a pergunta depender de letras, sílabas, palavras ou números escritos na imagem (ex.: «Qual é a letra que está no balão?», «Que palavra está no cartaz?»), põe em "text" exatamente o que tem de aparecer escrito (ex.: "B" ou "A, E, O") e diz na descrição onde aparece (ex.: «a letra B grande dentro de um balão vermelho»).
+• O enunciado dessa pergunta tem SEMPRE uma pergunta ou instrução concreta, além de referir a imagem: ex.: «Observa a imagem. Quantas maçãs estão no cesto?» ou «Que animal aparece na imagem?». Nunca uses só «Observa a imagem.» como enunciado. Não descrevas a imagem com emojis no enunciado.
 
 Formato: responde APENAS com um objeto JSON válido, sem texto antes ou depois, com esta estrutura
-(sem "title"; "imageRequest" só nas perguntas que precisam de imagem):
+(sem "title"; "imageRequest" só nas perguntas que precisam de imagem; "text" dentro dele só quando a imagem tem de ter algo escrito):
 
-${A.schemaDoc.replace(/"title": "[^"]*",\n\s*/, '').replace(/("correctAnswer": "b",)/, '$1\n      "imageRequest": { "description": "…", "alt": "…" },')}`;
+${A.schemaDoc.replace(/"title": "[^"]*",\n\s*/, '').replace(/("correctAnswer": "b",)/, '$1\n      "imageRequest": { "description": "…", "text": "…", "alt": "…" },')}`;
   };
+
+  // true quando o enunciado só manda observar a imagem, sem pergunta nem instrução concreta.
+  function onlyLooksAtImage(prompt) {
+    const t = A.norm(String(prompt || '')).replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '')
+      .replace(/\b(observa|olha|ve|repara|presta atencao)( (bem|com atencao))?( (para|a|na|em))? ?(a |esta |esta |seguinte )?(imagem|figura|ilustracao|desenho)( (seguinte|abaixo|acima))?\b/g, '')
+      .replace(/[\s.,:;!…«»"'-]+/g, '');
+    return t === '' && /imagem|figura|ilustra|desenho/.test(A.norm(String(prompt || '')));
+  }
 
   // ---------- Diálogo de configuração ----------
   const planRow = (p, i) => `<div class="ai-plan-row" data-i="${i}">
@@ -157,8 +166,11 @@ ${A.schemaDoc.replace(/"title": "[^"]*",\n\s*/, '').replace(/("correctAnswer": "
     r.content.questions.forEach((q, i) => {
       const req = rawQs[i]?.imageRequest;
       if (req && typeof req === 'object' && typeof req.description === 'string' && req.description.trim()) {
-        q.imageRequest = { description: req.description.trim(), alt: String(req.alt || '').trim().slice(0, 300) };
+        const txt = typeof req.text === 'string' ? req.text.trim().slice(0, 200) : '';
+        q.imageRequest = { description: req.description.trim(), ...(txt ? { text: txt } : {}), alt: String(req.alt || '').trim().slice(0, 300) };
       }
+      // Enunciado que só remete para a imagem (ex.: «Observa a imagem.») não é uma pergunta: pede para corrigir.
+      if (onlyLooksAtImage(q.prompt)) errors.push(`Pergunta ${i + 1}: o enunciado é só «${q.prompt.trim()}»; falta a pergunta (ex.: «Observa a imagem. Quantas … ?»).`);
     });
     if (A.checkContent(r.content).errors.length) errors.push(...A.checkContent(r.content).errors.map((e) => e.text));
     return { content: r.content, errors, warnings: r.warnings };
