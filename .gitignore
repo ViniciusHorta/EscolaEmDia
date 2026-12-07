@@ -23,5 +23,8 @@ ios/Flutter/ephemeral/
 ios/Flutter/flutter_export_environment.sh
 ios/Runner/GeneratedPluginRegistrant.*
 
-# Imagens geradas para as fichas (já enviadas para o Storage)
-docs/revisoes/imagens-*/
+# Imagens geradas para as fichas (já enviadas para o Storage); os scripts e os dados ficam no git
+docs/revisoes/imagens-*/**/*.png
+docs/revisoes/imagens-*/**/*.svg
+
+__pycache__/
