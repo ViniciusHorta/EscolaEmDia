@@ -26,6 +26,7 @@ import '../../child_session/data/child_session_service.dart';
 import '../../child_session/presentation/child_entry_page.dart';
 import '../../worksheets/data/worksheet_service.dart';
 import '../../worksheets/presentation/prepare_worksheet_page.dart';
+import '../../notifications/data/push_service.dart';
 import '../../reviews/data/pending_reviews_service.dart';
 import '../../reviews/presentation/parent_dashboard.dart';
 import '../../reviews/presentation/parent_review_page.dart';
@@ -139,10 +140,62 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
     })
       ..start();
     initializeWorkspace();
+    push = PushService(widget.auth.client);
+    PushService.openedAttemptId.addListener(openAttemptFromPush);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      openAttemptFromPush();
+      setUpPush();
+    });
+  }
+
+  late final PushService push;
+
+  /// Toque numa notificação "ficha concluída": abre a revisão dessa tentativa.
+  void openAttemptFromPush() {
+    final id = PushService.openedAttemptId.value;
+    if (id == null || !mounted) return;
+    PushService.openedAttemptId.value = null;
+    setState(() {
+      progressChildId = null;
+      preparing = false;
+      reviewingAttemptId = id;
+    });
+  }
+
+  /// Depois do login: regista o dispositivo ou, uma só vez, explica e pede a permissão.
+  Future<void> setUpPush() async {
+    if (!PushService.supported) return;
+    if (await push.shouldAskPermission()) {
+      if (!mounted) return;
+      final accept = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Receber avisos?'),
+          content: const Text(
+              'Avisamos-te quando uma criança terminar uma ficha, para a poderes ver e rever. Podes desligar quando quiseres.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Agora não')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Receber avisos')),
+          ],
+        ),
+      );
+      if (accept == true) {
+        await push.requestPermissionAndRegister();
+      } else {
+        await push.markAsked();
+      }
+    } else {
+      await push.registerIfAllowed();
+    }
   }
 
   @override
   void dispose() {
+    PushService.openedAttemptId.removeListener(openAttemptFromPush);
     storeBilling.dispose();
     parentAccess.removeListener(parentAccessChanged);
     parentAccess.dispose();
