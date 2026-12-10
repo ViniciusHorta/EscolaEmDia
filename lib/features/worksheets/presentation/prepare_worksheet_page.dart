@@ -51,6 +51,20 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   /// Plano e utilização de hoje da criança selecionada (null enquanto carrega ou se falhar).
   ChildDailyAccess? access;
   int generation=0;
+  /// Lista «Outras propostas»: cada página tem 3 fichas Free e a seguir 5 Premium.
+  static const freePerPage=3,premiumPerPage=5;
+  int proposalPages=1;
+  String pagedTerm='';
+  List<WorksheetSummary> pageOfProposals(List<WorksheetSummary> matches){
+    final free=matches.where((w)=>!w.isPremium).toList(),premium=matches.where((w)=>w.isPremium).toList();
+    return [for(var page=0;page<proposalPages;page++)...[
+      ...free.skip(page*freePerPage).take(freePerPage),
+      ...premium.skip(page*premiumPerPage).take(premiumPerPage)]];
+  }
+  bool hasMoreProposals(List<WorksheetSummary> matches){
+    final premium=matches.where((w)=>w.isPremium).length;
+    return matches.length-premium>proposalPages*freePerPage||premium>proposalPages*premiumPerPage;
+  }
   /// A disciplina/tema iniciais só são aplicados uma vez.
   bool initialSubjectApplied=false,initialTopicApplied=false;
 
@@ -148,7 +162,7 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
       final content=await widget.service.detail(initial);
       if(!mounted)return;
       worksheetSearch.text=term;
-      setState((){proposals=data;worksheet=initial;detail=content;step=2;requestId=newRequestId();});
+      setState((){proposals=data;proposalPages=1;worksheet=initial;detail=content;step=2;requestId=newRequestId();});
     }on WorksheetException catch(failure){if(mounted)setState(()=>error=failure.message);}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -216,7 +230,7 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
     final when=last==null?'':' • última ${last.day.toString().padLeft(2,'0')}/${last.month.toString().padLeft(2,'0')}';
     return '$name já fez ${times==1?'1 vez':'$times vezes'}$when';
   }
-  void reset()=>setState((){step=1;success=false;worksheet=null;detail=null;proposals=[];error=null;requestId='';writtenAnswerMode='typed';});
+  void reset()=>setState((){proposalPages=1;step=1;success=false;worksheet=null;detail=null;proposals=[];error=null;requestId='';writtenAnswerMode='typed';});
   Future<void> viewChild() async {
     if(busy||child==null)return;
     setState(()=>busy=true);
@@ -371,6 +385,8 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
 
   Widget proposalPage(){
     final item=worksheet!;
+    if(pagedTerm!=worksheetSearch.text){pagedTerm=worksheetSearch.text;proposalPages=1;}
+    final matching=proposals.where((candidate)=>worksheetMatches(candidate,worksheetSearch.text)).toList();
     final content=detail?['content'];final rawQuestions=content is Map?content['questions']:null;
     final questions=rawQuestions is List?rawQuestions.whereType<Map>().toList():<Map>[];
     return shell(onBack:busy?null:reset,body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -423,13 +439,16 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
           child:searchField(worksheetSearch,'Pesquisar ficha por nome ou tema')),
         if(!proposals.any((candidate)=>worksheetMatches(candidate,worksheetSearch.text)))
           _HintBox('Nenhuma ficha encontrada para «${worksheetSearch.text.trim()}».'),
-        for(final candidate in proposals.where((candidate)=>worksheetMatches(candidate,worksheetSearch.text)))Padding(padding:const EdgeInsets.only(bottom:10),child:AppCard(
+        for(final candidate in pageOfProposals(matching))Padding(padding:const EdgeInsets.only(bottom:10),child:AppCard(
           padding:const EdgeInsets.all(16),
           selected:candidate.versionId==item.versionId,onTap:busy?null:()=>chooseProposal(candidate),
           child:Row(children:[Icon(candidate.versionId==item.versionId?Icons.check_circle_rounded:Icons.circle_outlined,color:context.area.primary),
             const SizedBox(width:12),Expanded(child:Text(candidate.title,style:const TextStyle(fontWeight:FontWeight.w600))),
             Padding(padding:const EdgeInsets.only(right:10),child:tierBadge(candidate,compact:true)),
             Text('${candidate.questionCount} perg.${(candidate.timesCompleted??0)>0?' • feita ${candidate.timesCompleted}×':''}',style:const TextStyle(color:AppColors.muted))]))),
+        if(hasMoreProposals(matching))Padding(padding:const EdgeInsets.only(bottom:4),
+          child:AppButton(label:'Ver mais fichas',variant:AppButtonVariant.secondary,icon:Icons.expand_more_rounded,
+            onPressed:busy?null:()=>setState(()=>proposalPages++))),
       ],
       Padding(padding:const EdgeInsets.only(top:28,bottom:14),child:Row(children:[
         const Icon(Icons.donut_large_rounded,color:AppColors.coral),const SizedBox(width:10),
