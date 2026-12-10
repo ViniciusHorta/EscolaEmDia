@@ -19,6 +19,7 @@ class ParentShell extends StatelessWidget {
     required this.onSignOut,
     this.accountEmail,
     this.onOpenLegal,
+    this.onOpenNotifications,
     this.onDeleteAccount,
     this.pendingCount = 0,
     this.busy = false,
@@ -34,6 +35,7 @@ class ParentShell extends StatelessWidget {
   /// E-mail da conta com sessão iniciada, mostrado no topo do menu de conta.
   final String? accountEmail;
   final VoidCallback? onOpenLegal;
+  final VoidCallback? onOpenNotifications;
   final VoidCallback? onDeleteAccount;
   final int pendingCount;
   final bool busy;
@@ -130,6 +132,12 @@ class ParentShell extends StatelessWidget {
           title: const Text('Documentos legais'),
           subtitle: const Text('Termos de Utilização e Política de Privacidade.'),
           onTap: () { Navigator.pop(sheet); onOpenLegal!(); },
+        ),
+        if (onOpenNotifications != null) ListTile(
+          leading: Icon(Icons.notifications_none_rounded, color: context.area.primary),
+          title: const Text('Avisos'),
+          subtitle: const Text('Escolhe que notificações queres receber.'),
+          onTap: () { Navigator.pop(sheet); onOpenNotifications!(); },
         ),
         ListTile(
           leading: const Icon(Icons.logout_rounded, color: AppColors.error),

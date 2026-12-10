@@ -26,7 +26,9 @@ import '../../child_session/data/child_session_service.dart';
 import '../../child_session/presentation/child_entry_page.dart';
 import '../../worksheets/data/worksheet_service.dart';
 import '../../worksheets/presentation/prepare_worksheet_page.dart';
+import '../../notifications/data/notification_preferences_service.dart';
 import '../../notifications/data/push_service.dart';
+import '../../notifications/presentation/notification_settings_page.dart';
 import '../../reviews/data/pending_reviews_service.dart';
 import '../../reviews/presentation/parent_dashboard.dart';
 import '../../reviews/presentation/parent_review_page.dart';
@@ -141,27 +143,27 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
       ..start();
     initializeWorkspace();
     push = PushService(widget.auth.client);
-    PushService.openedAttemptId.addListener(openAttemptFromPush);
+    PushService.openedTap.addListener(openFromPush);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      openAttemptFromPush();
+      openFromPush();
       setUpPush();
     });
   }
 
   late final PushService push;
 
-  /// Ficha pedida por um toque numa notificação. Fica guardada até a área do responsável
+  /// Destino pedido por um toque numa notificação. Fica guardado até a área do responsável
   /// estar desbloqueada (o PIN pode ser pedido primeiro), em vez de se perder no desbloqueio.
-  String? pendingPushAttemptId;
+  PushTap? pendingPush;
 
-  /// Toque numa notificação "ficha concluída": abre a revisão dessa tentativa.
-  void openAttemptFromPush() {
-    final id = PushService.openedAttemptId.value;
-    if (id == null || !mounted) return;
-    PushService.openedAttemptId.value = null;
-    pendingPushAttemptId = id;
+  /// Toque numa notificação: «ficha concluída» abre a revisão; «lembrete» abre o montar ficha.
+  void openFromPush() {
+    final tap = PushService.openedTap.value;
+    if (tap == null || !mounted) return;
+    PushService.openedTap.value = null;
+    pendingPush = tap;
     if (parentAccess.unlocked && parentViewReady) {
-      applyPendingPushAttempt();
+      applyPendingPush();
     } else if (modeLoaded && childModeFamilyId != null && !requestingParent) {
       // Espaço infantil aberto: pede o PIN do responsável por cima.
       setState(() {
@@ -172,15 +174,23 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
     // Se ainda a carregar ou já a pedir o PIN, o pedido é aplicado após o desbloqueio.
   }
 
-  void applyPendingPushAttempt() {
-    final id = pendingPushAttemptId;
-    if (id == null || !mounted || !parentAccess.unlocked || !parentViewReady) return;
-    pendingPushAttemptId = null;
-    setState(() {
-      progressChildId = null;
-      preparing = false;
-      reviewingAttemptId = id;
-    });
+  void applyPendingPush() {
+    final tap = pendingPush;
+    if (tap == null || !mounted || !parentAccess.unlocked || !parentViewReady) return;
+    pendingPush = null;
+    if (tap.route == 'review' && tap.attemptId != null) {
+      setState(() {
+        progressChildId = null;
+        preparing = false;
+        reviewingAttemptId = tap.attemptId;
+      });
+    } else if (tap.route == 'prepare' && children.isNotEmpty) {
+      setState(() {
+        progressChildId = null;
+        reviewingAttemptId = null;
+        preparing = true;
+      });
+    }
   }
 
   /// Depois do login: regista o dispositivo ou, uma só vez, explica e pede a permissão.
@@ -193,7 +203,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
         builder: (context) => AlertDialog(
           title: const Text('Receber avisos?'),
           content: const Text(
-              'Avisamos-te quando uma criança terminar uma ficha, para a poderes ver e rever. Podes desligar quando quiseres.'),
+              'Avisamos-te quando uma criança terminar uma ficha, para a poderes ver e rever, e lembramos-te de montar uma nova quando passarem uns dias sem fichas. Podes desligar cada aviso quando quiseres, no menu da conta.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context, false),
@@ -216,7 +226,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
 
   @override
   void dispose() {
-    PushService.openedAttemptId.removeListener(openAttemptFromPush);
+    PushService.openedTap.removeListener(openFromPush);
     storeBilling.dispose();
     parentAccess.removeListener(parentAccessChanged);
     parentAccess.dispose();
@@ -268,7 +278,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
     await load(familyId: returnFamilyId);
     LastProfileStore.remember(widget.auth.user!.id,
         LastProfile.parent(selectedFamily?.id ?? returnFamilyId));
-    applyPendingPushAttempt();
+    applyPendingPush();
   }
 
   void childSignedIn(ChildProfile child) {
@@ -278,7 +288,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
   }
 
   Future<void> cancelParentUnlock() async {
-    pendingPushAttemptId = null;
+    pendingPush = null;
     await parentAccess.lock();
     if (mounted) setState(() => requestingParent = false);
   }
@@ -303,7 +313,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
         returnFamilyId = familyId;
         preferredChildId = last?.childId;
         requestingParent = familyId != null &&
-            ((last?.isParent ?? false) || pendingPushAttemptId != null);
+            ((last?.isParent ?? false) || pendingPush != null);
         parentRequestFromChild = false;
         modeLoaded = true;
         loading = false;
@@ -948,6 +958,10 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
       accountEmail: widget.auth.user?.email,
       onOpenLegal: () =>
           LegalDocumentsPage.open(context, LegalService(widget.auth.client)),
+      onOpenNotifications: PushService.supported
+          ? () => NotificationSettingsPage.open(
+              context, NotificationPreferencesService(widget.auth.client))
+          : null,
       onDeleteAccount: () =>
           DeleteAccountPage.open(context, AccountService(widget.auth.client)),
       dashboard: ParentDashboard(
