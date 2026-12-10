@@ -8,6 +8,16 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Destino aberto ao tocar numa notificação: a revisão de uma ficha ou o ecrã de montar ficha.
+class PushTap {
+  const PushTap.review(String this.attemptId) : route = 'review';
+  const PushTap.prepare()
+      : route = 'prepare',
+        attemptId = null;
+  final String route;
+  final String? attemptId;
+}
+
 /// Notificações push (FCM) do responsável. Só Android e iOS: na web não faz nada.
 /// O backend é a Edge Function `notifications`; o envio é feito no servidor.
 class PushService {
@@ -18,8 +28,8 @@ class PushService {
   static bool _ready = false;
   static StreamSubscription<String>? _refreshSub;
 
-  /// Tentativa que o responsável abriu ao tocar numa notificação (consumida pela área da família).
-  static final ValueNotifier<String?> openedAttemptId = ValueNotifier<String?>(null);
+  /// Destino pedido por um toque numa notificação (consumido pela área da família).
+  static final ValueNotifier<PushTap?> openedTap = ValueNotifier<PushTap?>(null);
 
   static bool get supported =>
       !kIsWeb &&
@@ -48,13 +58,21 @@ class PushService {
     final data = message.data;
     final id = data['attemptId'];
     if (data['route'] == 'review' && id is String && id.isNotEmpty) {
-      openedAttemptId.value = id;
+      openedTap.value = PushTap.review(id);
+    } else if (data['route'] == 'prepare') {
+      openedTap.value = const PushTap.prepare();
     }
   }
 
   Future<AuthorizationStatus> permissionStatus() async {
     if (!_ready) return AuthorizationStatus.denied;
     return (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus;
+  }
+
+  /// A permissão de notificações do sistema está concedida neste aparelho.
+  Future<bool> notificationsAllowed() async {
+    final status = await permissionStatus();
+    return status == AuthorizationStatus.authorized || status == AuthorizationStatus.provisional;
   }
 
   /// O pedido de permissão só deve aparecer depois do login, e uma vez.

@@ -15,6 +15,7 @@
       await Promise.all([A.loadCatalogue(), A.loadWorksheets(), A.loadContents(), A.reports.load(), A.legal.load()]);
       // Secções que dependem de migrações mais recentes não impedem a ligação (mostram o erro na própria secção).
       await A.users.load();
+      await A.notifications.load();
       $('key').value = '';
       box.innerHTML = '';
       $('loginView').hidden = true;
@@ -45,13 +46,14 @@
     A.reports.render();
     A.legal.render();
     A.users.render();
+    A.notifications.render();
   }
 
   // Recarrega dados da base sem fechar o editor aberto.
   app.reload = async ({ catalogue = true, worksheets = true, reports = false, legal = false, users = false } = {}) => {
     try {
       await Promise.all([catalogue && A.loadCatalogue(), worksheets && A.loadWorksheets(), (catalogue || worksheets) && A.loadContents(), reports && A.reports.load(),
-        legal && A.legal.load(), users && A.users.load()].filter(Boolean));
+        legal && A.legal.load(), users && A.users.load(), users && A.notifications.load()].filter(Boolean));
       renderAll();
     } catch (e) { A.fail(e); }
   };
@@ -72,7 +74,7 @@
   // ---------- Rotas no endereço (#/…) ----------
   // #/fichas, #/fichas/nova, #/fichas/<id>, #/temas, #/cobertura, #/cobertura/<disciplina>/<ano>,
   // #/imagens, #/migrar, #/gemini, #/relatos, #/documentos, #/planos, #/responsaveis. Funciona também a abrir o ficheiro do disco.
-  const SLUG = { worksheets: 'fichas', topics: 'temas', coverage: 'cobertura', pending: 'imagens', migrate: 'migrar', gemini: 'gemini', reports: 'relatos', legal: 'documentos', plans: 'planos', users: 'responsaveis' };
+  const SLUG = { worksheets: 'fichas', topics: 'temas', coverage: 'cobertura', pending: 'imagens', migrate: 'migrar', gemini: 'gemini', reports: 'relatos', legal: 'documentos', plans: 'planos', notifications: 'avisos', users: 'responsaveis' };
   const TAB = Object.fromEntries(Object.entries(SLUG).map(([t, s]) => [s, t]));
   let routing = false;
 
@@ -144,6 +146,7 @@
   A.coverage.init();
   A.legal.init();
   A.users.init();
+  A.notifications.init();
   A.gemini.init();
   A.pending.init();
 })();
