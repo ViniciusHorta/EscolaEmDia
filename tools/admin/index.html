@@ -53,6 +53,7 @@
       <div class="group">Configurações</div>
       <button data-tab="legal">📄 Documentos legais</button>
       <button data-tab="plans">⚙️ Planos e limites</button>
+      <button data-tab="notifications">🔔 Avisos</button>
       <button data-tab="gemini">✨ IA (Gemini e imagens)</button>
       <div class="group">Utilizadores</div>
       <button data-tab="users">👨‍👩‍👧 Responsáveis <span id="userCount" class="count grey" hidden></span></button>
@@ -205,6 +206,19 @@
       <div id="plansBox"></div>
     </div>
 
+    <!-- Avisos (notificações push) -->
+    <div id="tab-notifications" class="tab" hidden>
+      <div class="page-head"><h2>Avisos (notificações push)</h2></div>
+      <h3>Lembrete para montar uma ficha</h3>
+      <p class="hint">Regras do lembrete diário ao responsável, em <code>notification_settings</code>. Cada alteração aplica-se logo ao próximo envio.
+        O histórico de cada família está em <b>Responsáveis</b>.</p>
+      <div id="notifBox"></div>
+      <div class="row mt"><button id="notifPreviewBtn" class="sm secondary">Pré-visualizar destinatários</button></div>
+      <div id="notifPreview" class="mt"></div>
+      <h3>Últimos 7 dias</h3>
+      <div id="notifSummary"></div>
+    </div>
+
     <!-- IA: Gemini (texto) e Pollinations (imagens) -->
     <div id="tab-gemini" class="tab" hidden>
       <div class="page-head"><h2>IA</h2></div>
@@ -266,6 +280,7 @@
 <script src="js/coverage.js"></script>
 <script src="js/legal.js"></script>
 <script src="js/users.js"></script>
+<script src="js/notifications.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

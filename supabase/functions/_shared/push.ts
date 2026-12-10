@@ -42,25 +42,32 @@ export async function sendPushToFamily(
     }
     const dead: string[] = [];
     for (const [userId, tokens] of byUser) {
-      const { data: claimed } = await admin.rpc("notification_claim", {
+      const { data: claimId } = await admin.rpc("notification_claim", {
         p_user_id: userId,
         p_family_id: familyId,
         p_category: category,
         p_dedupe_key: options.dedupeKey ?? null,
         p_min_interval: options.minInterval ?? null,
       });
-      if (claimed !== true) {
+      if (typeof claimId !== "string") {
         result.skipped++;
         continue;
       }
+      let ok = 0, failed = 0;
       for (const { token } of tokens) {
         const outcome = await sendFcm(token, {
           ...message,
           data: { ...message.data, category },
         });
-        if (outcome === "sent") result.sent++;
-        if (outcome === "invalid_token") dead.push(token);
+        if (outcome === "sent") {
+          result.sent++;
+          ok++;
+        } else {
+          failed++;
+          if (outcome === "invalid_token") dead.push(token);
+        }
       }
+      await admin.rpc("notification_log_result", { p_id: claimId, p_sent: ok, p_failed: failed });
     }
     if (dead.length) await admin.rpc("notification_prune_tokens", { p_tokens: dead });
   } catch {
