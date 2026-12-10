@@ -14,7 +14,9 @@ class WorksheetService {
   final String? Function() parentToken;
   final void Function() onParentLocked;
 
-  Future<List<SchoolSubject>> subjects() async => (await _list('/v1/subjects')).map(SchoolSubject.fromJson).toList();
+  /// Com [schoolYear], só as disciplinas que têm fichas publicadas nesse ano.
+  Future<List<SchoolSubject>> subjects({int? schoolYear}) async =>
+      (await _list('/v1/subjects',{if(schoolYear!=null)'schoolYear':'$schoolYear'})).map(SchoolSubject.fromJson).toList();
   Future<List<SchoolTopic>> topics(String subjectId,int year) async =>
       (await _list('/v1/topics',{'subjectId':subjectId,'schoolYear':'$year'})).map(SchoolTopic.fromJson).toList();
   /// Com [childId], cada ficha traz quantas vezes essa criança já a fez.
