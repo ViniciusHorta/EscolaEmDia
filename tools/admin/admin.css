@@ -235,15 +235,17 @@ dialog h3 { margin: 0 0 14px; font-size: 18px; }
 .user .tbl .sub { color: var(--muted); font-size: 12.5px; }
 .user details { margin-top: 10px; }
 .user details > summary { cursor: pointer; font-weight: 700; color: var(--primary); font-size: 14px; }
-.events { display: grid; gap: 6px; margin-top: 8px; }
+.events, .notifs { display: grid; gap: 6px; margin-top: 8px; }
 .event { display: grid; grid-template-columns: 130px 110px 1fr; gap: 8px; font-size: 13px; padding: 6px 10px;
   background: var(--soft); border-radius: 10px; align-items: start; }
+.event.notif { grid-template-columns: 130px minmax(160px, 300px) 1fr; }
+.event.notif .who { min-width: 0; overflow-wrap: anywhere; }
 .event pre { margin: 6px 0 0; font-size: 12px; max-height: 260px; overflow: auto; }
 .event details { display: inline; margin: 0 0 0 6px; }
 .event details > summary { display: inline; font-weight: 600; font-size: 12.5px; }
 .event details[open] pre { display: block; }
 .user code { word-break: break-all; }
-@media (max-width: 700px) { .event { grid-template-columns: 1fr; } .user .tbl thead { display: none; }
+@media (max-width: 700px) { .event, .event.notif { grid-template-columns: 1fr; } .user .tbl thead { display: none; }
   .user .tbl tr { display: grid; border-bottom: 1px solid var(--lavender); padding: 6px 0; } .user .tbl td { border: 0; padding: 2px 4px; } }
 
 /* ---------- Cobertura ---------- */

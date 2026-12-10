@@ -207,7 +207,7 @@
       : n.tokensSent > 0 ? `<span class="badge ok">entregue ao FCM${n.tokensSent > 1 ? ` (${n.tokensSent})` : ''}</span>`
       : n.tokensFailed > 0 ? '<span class="badge err">recusada pelo FCM</span>' : '<span class="badge grey">sem dispositivo</span>';
     const label = (A.notifications && A.notifications.categoryLabel[n.category]) || n.category;
-    return `<div class="event"><span>${A.fmtDate(n.createdAt)}</span><span class="muted">${esc(n.email || '')}</span>
+    return `<div class="event notif"><span>${A.fmtDate(n.createdAt)}</span><span class="muted who">${esc(n.email || '')}</span>
       <div><b>${esc(label)}</b> ${status}</div></div>`;
   }
   async function loadNotifs(details) {
