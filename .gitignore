@@ -25,3 +25,7 @@ ios/Runner/GeneratedPluginRegistrant.*
 
 # Imagens geradas para as fichas (já enviadas para o Storage)
 docs/revisoes/imagens-*/
+
+# Firebase (config do projeto; não versionar)
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist

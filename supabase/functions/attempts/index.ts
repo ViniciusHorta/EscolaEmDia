@@ -1,5 +1,6 @@
 import { createCors } from "../_shared/cors.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sendPushToFamily } from "../_shared/push.ts";
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const encoder = new TextEncoder();
 const hash = async (text: string) =>
@@ -318,6 +319,27 @@ Deno.serve(async (req: Request) => {
           ? { currentRevision: data.currentRevision }
           : undefined,
       );
+    }
+    if (operation === "submit" && typeof data.attemptId === "string") {
+      // Avisa os responsáveis; segundo plano para não atrasar a criança. O dedupe
+      // por tentativa evita repetir o aviso se o pedido for reenviado.
+      const notify = (async () => {
+        const { data: ctx } = await admin.rpc("notification_attempt_context", {
+          p_attempt_id: data.attemptId,
+        });
+        if (!ctx?.familyId) return;
+        const pending = Number(data.pendingReview) || 0;
+        await sendPushToFamily(admin, ctx.familyId, "ficha_concluida", {
+          title: `${ctx.childName} terminou uma ficha`,
+          body: pending > 0
+            ? `${ctx.title}: há ${pending} ${pending === 1 ? "resposta" : "respostas"} para rever.`
+            : `${ctx.title}: já podes ver o resultado.`,
+          data: { route: "review", attemptId: data.attemptId },
+        }, { dedupeKey: `attempt:${data.attemptId}` });
+      })().catch(() => {});
+      const runtime = (globalThis as any).EdgeRuntime;
+      if (runtime?.waitUntil) runtime.waitUntil(notify);
+      else await notify;
     }
     return reply(operation === "start" ? 201 : 200, data);
   } catch {
