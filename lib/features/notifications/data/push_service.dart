@@ -69,6 +69,12 @@ class PushService {
     return (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus;
   }
 
+  /// A permissão de notificações do sistema está concedida neste aparelho.
+  Future<bool> notificationsAllowed() async {
+    final status = await permissionStatus();
+    return status == AuthorizationStatus.authorized || status == AuthorizationStatus.provisional;
+  }
+
   /// O pedido de permissão só deve aparecer depois do login, e uma vez.
   Future<bool> shouldAskPermission() async {
     if (!_ready) return false;
