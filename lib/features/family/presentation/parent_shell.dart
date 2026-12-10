@@ -107,8 +107,10 @@ class ParentShell extends StatelessWidget {
   void _accountSheet(BuildContext context) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    // Menu com muitas opções: ocupa o que for preciso e deixa de caber → rola em vez de transbordar.
+    isScrollControlled: true,
     backgroundColor: Colors.white,
-    builder: (sheet) => SafeArea(child: Padding(
+    builder: (sheet) => SafeArea(child: SingleChildScrollView(child: Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (accountEmail case final email? when email.isNotEmpty) ...[
@@ -151,7 +153,7 @@ class ParentShell extends StatelessWidget {
           onTap: () { Navigator.pop(sheet); onDeleteAccount!(); },
         ),
       ]),
-    )),
+    ))),
   );
 }
 
