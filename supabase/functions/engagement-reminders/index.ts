@@ -3,7 +3,8 @@ import { sendPushToFamily } from "../_shared/push.ts";
 
 // Chamada pelo pg_cron (via pg_net) com o cabeçalho x-cron-secret. Decide no SQL
 // (engagement_reminder_plan) quem avisar e envia o push «lembrete_montar_ficha».
-// Corpo opcional: { "dryRun": true } só devolve contagens; { "force": true } ignora hora/interruptor.
+// Corpo opcional: { "dryRun": true } só devolve contagens; { "force": true } ignora hora/interruptor;
+// { "testFamilyId": "<uuid>" } envia já o lembrete só a essa família (ignora regras e intervalo).
 const encoder = new TextEncoder();
 const equal = (a: string, b: string) => {
   const x = encoder.encode(a), y = encoder.encode(b);
@@ -25,7 +26,7 @@ Deno.serve(async (req: Request) => {
   const projectUrl = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!projectUrl || !key) return json(503, { error: "SERVICE_NOT_CONFIGURED" });
-  let body: { dryRun?: boolean; force?: boolean } = {};
+  let body: { dryRun?: boolean; force?: boolean; testFamilyId?: string } = {};
   try {
     body = await req.json();
   } catch { /* corpo vazio */ }
@@ -33,6 +34,17 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(projectUrl, key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
+    if (typeof body.testFamilyId === "string") {
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.testFamilyId)) {
+        return json(400, { error: "INVALID_REQUEST" });
+      }
+      const result = await sendPushToFamily(admin, body.testFamilyId, "lembrete_montar_ficha", {
+        title: "Há fichas à espera das crianças?",
+        body: "Monta a de hoje em 1 minuto.",
+        data: { route: "prepare" },
+      }, { dedupeKey: `engagement-test:${body.testFamilyId}:${Date.now()}` });
+      return json(200, { test: true, ...result });
+    }
     const { data: plan, error } = await admin.rpc("engagement_reminder_plan", {
       p_ignore_hour: body.force === true,
     });
