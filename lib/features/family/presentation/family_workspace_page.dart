@@ -150,11 +150,32 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
 
   late final PushService push;
 
+  /// Ficha pedida por um toque numa notificação. Fica guardada até a área do responsável
+  /// estar desbloqueada (o PIN pode ser pedido primeiro), em vez de se perder no desbloqueio.
+  String? pendingPushAttemptId;
+
   /// Toque numa notificação "ficha concluída": abre a revisão dessa tentativa.
   void openAttemptFromPush() {
     final id = PushService.openedAttemptId.value;
     if (id == null || !mounted) return;
     PushService.openedAttemptId.value = null;
+    pendingPushAttemptId = id;
+    if (parentAccess.unlocked && parentViewReady) {
+      applyPendingPushAttempt();
+    } else if (modeLoaded && childModeFamilyId != null && !requestingParent) {
+      // Espaço infantil aberto: pede o PIN do responsável por cima.
+      setState(() {
+        requestingParent = true;
+        parentRequestFromChild = true;
+      });
+    }
+    // Se ainda a carregar ou já a pedir o PIN, o pedido é aplicado após o desbloqueio.
+  }
+
+  void applyPendingPushAttempt() {
+    final id = pendingPushAttemptId;
+    if (id == null || !mounted || !parentAccess.unlocked || !parentViewReady) return;
+    pendingPushAttemptId = null;
     setState(() {
       progressChildId = null;
       preparing = false;
@@ -247,6 +268,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
     await load(familyId: returnFamilyId);
     LastProfileStore.remember(widget.auth.user!.id,
         LastProfile.parent(selectedFamily?.id ?? returnFamilyId));
+    applyPendingPushAttempt();
   }
 
   void childSignedIn(ChildProfile child) {
@@ -256,6 +278,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
   }
 
   Future<void> cancelParentUnlock() async {
+    pendingPushAttemptId = null;
     await parentAccess.lock();
     if (mounted) setState(() => requestingParent = false);
   }
@@ -279,7 +302,8 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
         childModeFamilyId = familyId;
         returnFamilyId = familyId;
         preferredChildId = last?.childId;
-        requestingParent = familyId != null && (last?.isParent ?? false);
+        requestingParent = familyId != null &&
+            ((last?.isParent ?? false) || pendingPushAttemptId != null);
         parentRequestFromChild = false;
         modeLoaded = true;
         loading = false;

@@ -95,11 +95,18 @@ export async function sendFcm(token: string, message: FcmMessage): Promise<FcmRe
     );
     if (res.ok) return "sent";
     const err = await res.json().catch(() => null);
+    console.error(JSON.stringify({
+      domain: "fcm",
+      status: res.status,
+      code: err?.error?.status,
+      message: err?.error?.message,
+    }));
     const codes = (err?.error?.details ?? []).map((d: any) => d?.errorCode);
     // Token morto: apagar. INVALID_ARGUMENT genérico (400) pode ser da mensagem, não do token.
     if (res.status === 404 || codes.includes("UNREGISTERED")) return "invalid_token";
     return "failed";
-  } catch {
+  } catch (error) {
+    console.error(JSON.stringify({ domain: "fcm", exception: String(error).slice(0, 200) }));
     return "failed";
   }
 }
