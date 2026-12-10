@@ -59,7 +59,7 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   Future<void> loadSubjects() async {
     setState((){loading=true;error=null;});
     try{
-      final data=await widget.service.subjects();if(!mounted)return;
+      final data=await widget.service.subjects(schoolYear:child?.schoolYear);if(!mounted)return;
       final initial=initialSubjectApplied?null:data.where((s)=>s.id==widget.initialSubjectId).firstOrNull;
       initialSubjectApplied=true;
       setState((){subjects=data;if(initial!=null&&subject==null)subject=initial;});
@@ -108,6 +108,14 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
         Padding(padding:const EdgeInsets.only(left:24),child:TextButton.icon(onPressed:()=>openPaywall(cta),
           icon:const Icon(Icons.workspace_premium_rounded,color:PremiumCrown.color),label:const Text('Conhecer Premium'))),
       ])));
+  }
+  /// Outra criança pode ser de outro ano: recarrega as disciplinas com fichas nesse ano e
+  /// mantém a disciplina escolhida só se ainda existir.
+  Future<void> changeChild() async {
+    await loadSubjects();
+    if(!mounted||subject==null)return;
+    if(subjects.any((s)=>s.id==subject!.id)){await loadTopics();}
+    else{setState((){subject=null;topics=[];catalogue=[];selectedTopics.clear();});}
   }
   Future<void> loadTopics() async {
     final target=subject; final profile=child;if(target==null||profile==null)return;
@@ -288,11 +296,11 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
       SingleChildScrollView(scrollDirection:Axis.horizontal,clipBehavior:Clip.none,child:Row(children:[
         for(final profile in widget.children)Padding(padding:const EdgeInsets.only(right:12),child:_ChildOption(
           child:profile,selected:child?.id==profile.id,
-          onTap:busy||loading?null:(){if(child?.id==profile.id)return;setState(()=>child=profile);loadAccess();if(subject!=null)loadTopics();})),
+          onTap:busy||loading?null:(){if(child?.id==profile.id)return;setState(()=>child=profile);loadAccess();changeChild();})),
       ])),
       planNotice(),
       sectionTitle('Disciplina principal',trailing:const AppBadge(label:'Obrigatório',background:AppColors.amberSoft,color:AppColors.amber)),
-      if(subjects.isEmpty&&!loading)const Text('O catálogo ainda não tem disciplinas disponíveis.'),
+      if(subjects.isEmpty&&!loading)Text(child==null?'O catálogo ainda não tem disciplinas disponíveis.':'Ainda não há fichas publicadas para o ${child!.schoolYear}.º ano.'),
       LayoutBuilder(builder:(context,constraints){
         final columns=constraints.maxWidth>=560?3:2;
         final width=(constraints.maxWidth-14*(columns-1))/columns;
