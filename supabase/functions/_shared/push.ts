@@ -4,6 +4,7 @@ import { type FcmMessage, fcmConfigured, sendFcm } from "./fcm.ts";
 export const PUSH_CATEGORIES = [
   "ficha_concluida",
   "revisoes_pendentes",
+  "lembrete_montar_ficha",
 ] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number];
 export const isPushCategory = (value: unknown): value is PushCategory =>
