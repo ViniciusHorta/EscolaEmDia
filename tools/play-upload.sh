@@ -4,12 +4,14 @@
 # supabase/functions/.env.staging (fora do git). A conta de serviço precisa da permissão
 # «Lançar apps para faixas de teste» no Play Console.
 #   tools/play-upload.sh [faixa] [ficheiro.aab]
+# Variáveis opcionais: PLAY_ENV_FILE (ficheiro de credenciais; por omissão o do staging) e
+# RELEASE_NOTES (texto «O que há de novo» em pt-PT, máx. 500 caracteres).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TRACK="${1:-internal}"
 AAB="${2:-build/app/outputs/bundle/release/app-release.aab}"
-ENV_FILE="supabase/functions/.env.staging"
+ENV_FILE="${PLAY_ENV_FILE:-supabase/functions/.env.staging}"
 [ -f "$AAB" ] || { echo "Falta $AAB (gera com: tools/staging.sh bundle)"; exit 1; }
 [ -f "$ENV_FILE" ] || { echo "Falta $ENV_FILE"; exit 1; }
 set -a; . "$ENV_FILE"; set +a
@@ -51,7 +53,14 @@ EDIT=$(call POST "$API/edits" | field id)
 echo "→ A enviar $AAB ($(du -h "$AAB" | cut -f1))…"
 CODE=$(call POST "$UPLOAD/edits/${EDIT}/bundles?uploadType=media" -H "Content-Type: application/octet-stream" --data-binary "@$AAB" | field versionCode)
 echo "→ versionCode $CODE → faixa «${TRACK}» ($NAME)…"
-call PUT "$API/edits/${EDIT}/tracks/${TRACK}" -H "Content-Type: application/json" \
-  -d "{\"track\":\"$TRACK\",\"releases\":[{\"name\":\"$NAME\",\"versionCodes\":[\"$CODE\"],\"status\":\"completed\"}]}" >/dev/null
+BODY=$(python3 -I -c '
+import json, os, sys
+track, name, code = sys.argv[1:4]
+release = {"name": name, "versionCodes": [code], "status": "completed"}
+notes = os.environ.get("RELEASE_NOTES", "").strip()
+if notes:
+    release["releaseNotes"] = [{"language": "pt-PT", "text": notes[:500]}]
+print(json.dumps({"track": track, "releases": [release]}))' "$TRACK" "$NAME" "$CODE")
+call PUT "$API/edits/${EDIT}/tracks/${TRACK}" -H "Content-Type: application/json" -d "$BODY" >/dev/null
 call POST "$API/edits/${EDIT}:commit" >/dev/null
 echo "✓ Publicado no teste «${TRACK}»: $NAME"
