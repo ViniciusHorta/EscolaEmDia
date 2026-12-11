@@ -28,3 +28,9 @@ docs/revisoes/imagens-*/**/*.png
 docs/revisoes/imagens-*/**/*.svg
 
 __pycache__/
+# Imagens geradas para as fichas (já enviadas para o Storage)
+docs/revisoes/imagens-*/
+
+# Firebase (config do projeto; não versionar)
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist

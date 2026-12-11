@@ -26,6 +26,9 @@ import '../../child_session/data/child_session_service.dart';
 import '../../child_session/presentation/child_entry_page.dart';
 import '../../worksheets/data/worksheet_service.dart';
 import '../../worksheets/presentation/prepare_worksheet_page.dart';
+import '../../notifications/data/notification_preferences_service.dart';
+import '../../notifications/data/push_service.dart';
+import '../../notifications/presentation/notification_settings_page.dart';
 import '../../reviews/data/pending_reviews_service.dart';
 import '../../reviews/presentation/parent_dashboard.dart';
 import '../../reviews/presentation/parent_review_page.dart';
@@ -139,10 +142,91 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
     })
       ..start();
     initializeWorkspace();
+    push = PushService(widget.auth.client);
+    PushService.openedTap.addListener(openFromPush);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      openFromPush();
+      setUpPush();
+    });
+  }
+
+  late final PushService push;
+
+  /// Destino pedido por um toque numa notificação. Fica guardado até a área do responsável
+  /// estar desbloqueada (o PIN pode ser pedido primeiro), em vez de se perder no desbloqueio.
+  PushTap? pendingPush;
+
+  /// Toque numa notificação: «ficha concluída» abre a revisão; «lembrete» abre o montar ficha.
+  void openFromPush() {
+    final tap = PushService.openedTap.value;
+    if (tap == null || !mounted) return;
+    PushService.openedTap.value = null;
+    pendingPush = tap;
+    if (parentAccess.unlocked && parentViewReady) {
+      applyPendingPush();
+    } else if (modeLoaded && childModeFamilyId != null && !requestingParent) {
+      // Espaço infantil aberto: pede o PIN do responsável por cima.
+      setState(() {
+        requestingParent = true;
+        parentRequestFromChild = true;
+      });
+    }
+    // Se ainda a carregar ou já a pedir o PIN, o pedido é aplicado após o desbloqueio.
+  }
+
+  void applyPendingPush() {
+    final tap = pendingPush;
+    if (tap == null || !mounted || !parentAccess.unlocked || !parentViewReady) return;
+    pendingPush = null;
+    if (tap.route == 'review' && tap.attemptId != null) {
+      setState(() {
+        progressChildId = null;
+        preparing = false;
+        reviewingAttemptId = tap.attemptId;
+      });
+    } else if (tap.route == 'prepare' && children.isNotEmpty) {
+      setState(() {
+        progressChildId = null;
+        reviewingAttemptId = null;
+        preparing = true;
+      });
+    }
+  }
+
+  /// Depois do login: regista o dispositivo ou, uma só vez, explica e pede a permissão.
+  Future<void> setUpPush() async {
+    if (!PushService.supported) return;
+    if (await push.shouldAskPermission()) {
+      if (!mounted) return;
+      final accept = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Receber avisos?'),
+          content: const Text(
+              'Avisamos-te quando uma criança terminar uma ficha, para a poderes ver e rever, e lembramos-te de montar uma nova quando passarem uns dias sem fichas. Podes desligar cada aviso quando quiseres, no menu da conta.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Agora não')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Receber avisos')),
+          ],
+        ),
+      );
+      if (accept == true) {
+        await push.requestPermissionAndRegister();
+      } else {
+        await push.markAsked();
+      }
+    } else {
+      await push.registerIfAllowed();
+    }
   }
 
   @override
   void dispose() {
+    PushService.openedTap.removeListener(openFromPush);
     storeBilling.dispose();
     parentAccess.removeListener(parentAccessChanged);
     parentAccess.dispose();
@@ -194,6 +278,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
     await load(familyId: returnFamilyId);
     LastProfileStore.remember(widget.auth.user!.id,
         LastProfile.parent(selectedFamily?.id ?? returnFamilyId));
+    applyPendingPush();
   }
 
   void childSignedIn(ChildProfile child) {
@@ -203,6 +288,7 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
   }
 
   Future<void> cancelParentUnlock() async {
+    pendingPush = null;
     await parentAccess.lock();
     if (mounted) setState(() => requestingParent = false);
   }
@@ -226,7 +312,8 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
         childModeFamilyId = familyId;
         returnFamilyId = familyId;
         preferredChildId = last?.childId;
-        requestingParent = familyId != null && (last?.isParent ?? false);
+        requestingParent = familyId != null &&
+            ((last?.isParent ?? false) || pendingPush != null);
         parentRequestFromChild = false;
         modeLoaded = true;
         loading = false;
@@ -871,6 +958,10 @@ class _FamilyWorkspacePageState extends State<FamilyWorkspacePage> {
       accountEmail: widget.auth.user?.email,
       onOpenLegal: () =>
           LegalDocumentsPage.open(context, LegalService(widget.auth.client)),
+      onOpenNotifications: PushService.supported
+          ? () => NotificationSettingsPage.open(
+              context, NotificationPreferencesService(widget.auth.client))
+          : null,
       onDeleteAccount: () =>
           DeleteAccountPage.open(context, AccountService(widget.auth.client)),
       dashboard: ParentDashboard(

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../notifications/data/push_service.dart';
 import '../../../core/config/supabase_config.dart';
 
 class AuthService extends ChangeNotifier {
@@ -165,6 +166,8 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    // Antes de perder a sessão: este dispositivo deixa de receber avisos desta conta.
+    await PushService(client).unregister();
     await client.auth.signOut(scope: SignOutScope.local);
   }
 

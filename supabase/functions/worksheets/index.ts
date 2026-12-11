@@ -411,11 +411,25 @@ Deno.serve(async (req: Request) => {
       if (cursor) query = query.gt("id", cursor);
       const { data, error } = await query;
       if (error) return fail(503, "STORAGE_UNAVAILABLE");
-      const rows = (data ?? []).slice(0, 50);
-      return reply(200, {
-        items: rows,
-        nextCursor: (data?.length ?? 0) > 50 ? rows[49].id : null,
-      });
+      let rows = (data ?? []).slice(0, 50);
+      const nextCursor = (data?.length ?? 0) > 50 ? rows[49].id : null;
+      if (year !== null) {
+        // Com schoolYear: só disciplinas com pelo menos uma ficha publicada nesse ano.
+        const checks = await Promise.all(rows.map(async (r: { id: string }) => {
+          const { count, error: countError } = await admin
+            .from("worksheet_catalogue")
+            .select("subject_id", { count: "exact", head: true })
+            .eq("worksheet_status", "published")
+            .eq("is_latest", true)
+            .eq("subject_id", r.id)
+            .eq("school_year", year);
+          return { id: r.id, ok: !countError && (count ?? 0) > 0, failed: !!countError };
+        }));
+        if (checks.some((c) => c.failed)) return fail(503, "STORAGE_UNAVAILABLE");
+        const keep = new Set(checks.filter((c) => c.ok).map((c) => c.id));
+        rows = rows.filter((r: { id: string }) => keep.has(r.id));
+      }
+      return reply(200, { items: rows, nextCursor });
     }
     if (operation === "topics") {
       if (!subjectId || year === null) return fail(400, "INVALID_REQUEST");

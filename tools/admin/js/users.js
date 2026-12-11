@@ -148,7 +148,8 @@
           <tbody>${f.children.map(childRow).join('')}</tbody></table></div>`
       : '<p class="hint" style="margin:8px 0 0">Família sem crianças.</p>';
     return `${head}${table}
-      <details data-family="${f.familyId}"><summary>Histórico de pagamentos e eventos</summary><div class="events">A carregar…</div></details>`;
+      <details data-family="${f.familyId}"><summary>Histórico de pagamentos e eventos</summary><div class="events">A carregar…</div></details>
+      <details data-notif-family="${f.familyId}"><summary>Notificações enviadas</summary><div class="notifs">A carregar…</div></details>`;
   }
 
   function userCard(u) {
@@ -196,6 +197,25 @@
       if (!events.has(id)) events.set(id, (await A.rpc('admin_family_billing_events', { p_family_id: id, p_limit: 200 })) || []);
       const list = events.get(id);
       box.innerHTML = list.length ? list.map(eventRow).join('') : '<span class="muted small">Sem eventos.</span>';
+    } catch (e) { box.innerHTML = A.msg('err', esc(e.message)); }
+  }
+
+  // ---------- Notificações enviadas (carregadas ao abrir) ----------
+  const notifs = new Map(); // familyId → registos já carregados
+  function notifRow(n) {
+    const status = n.tokensSent == null ? '<span class="badge grey">sem resultado</span>'
+      : n.tokensSent > 0 ? `<span class="badge ok">entregue ao FCM${n.tokensSent > 1 ? ` (${n.tokensSent})` : ''}</span>`
+      : n.tokensFailed > 0 ? '<span class="badge err">recusada pelo FCM</span>' : '<span class="badge grey">sem dispositivo</span>';
+    const label = (A.notifications && A.notifications.categoryLabel[n.category]) || n.category;
+    return `<div class="event notif"><span>${A.fmtDate(n.createdAt)}</span><span class="muted who">${esc(n.email || '')}</span>
+      <div><b>${esc(label)}</b> ${status}</div></div>`;
+  }
+  async function loadNotifs(details) {
+    const id = details.dataset.notifFamily, box = details.querySelector('.notifs');
+    try {
+      if (!notifs.has(id)) notifs.set(id, (await A.rpc('admin_family_notification_log', { p_family_id: id, p_limit: 200 })) || []);
+      const list = notifs.get(id);
+      box.innerHTML = list.length ? list.map(notifRow).join('') : '<span class="muted small">Sem notificações enviadas.</span>';
     } catch (e) { box.innerHTML = A.msg('err', esc(e.message)); }
   }
 
@@ -302,6 +322,7 @@
     ['uSearch', 'uPlan', 'uChannel'].forEach((id) => $(id).addEventListener('input', U.render));
     $('userList').addEventListener('toggle', (ev) => {
       if (ev.target.matches('details[data-family]') && ev.target.open) loadEvents(ev.target);
+      if (ev.target.matches('details[data-notif-family]') && ev.target.open) loadNotifs(ev.target);
     }, true);
     $('userList').addEventListener('click', (ev) => {
       const btn = ev.target.closest('button[data-act]');
