@@ -316,8 +316,9 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
       const Text('Escolhe a disciplina e os temas do ano escolar para gerar uma proposta equilibrada e divertida.',
         style:TextStyle(fontSize:16,height:1.45,color:AppColors.muted)),
       sectionTitle('Educando'),
-      SingleChildScrollView(scrollDirection:Axis.horizontal,clipBehavior:Clip.none,child:Row(children:[
-        for(final profile in widget.children)Padding(padding:const EdgeInsets.only(right:12),child:_ChildOption(
+      // Todas as crianças visíveis: em ecrãs estreitos passam para a linha seguinte.
+      LayoutBuilder(builder:(context,constraints)=>Wrap(spacing:12,runSpacing:12,children:[
+        for(final profile in widget.children)ConstrainedBox(constraints:BoxConstraints(maxWidth:constraints.maxWidth),child:_ChildOption(
           child:profile,selected:child?.id==profile.id,
           onTap:busy||loading?null:(){if(child?.id==profile.id)return;setState(()=>child=profile);loadAccess();changeChild();})),
       ])),
@@ -639,14 +640,15 @@ class _ChildOption extends StatelessWidget {
           CircleAvatar(radius:24,backgroundColor:context.area.tint,
             child:Text(ChildAvatars.emoji(child.avatarId),style:const TextStyle(fontSize:26))),
           const SizedBox(width:12),
-          Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Row(children:[
-              Text(child.displayName,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700,color:AppColors.text)),
+          Flexible(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(mainAxisSize:MainAxisSize.min,children:[
+              Flexible(child:Text(child.displayName,maxLines:1,overflow:TextOverflow.ellipsis,
+                style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700,color:AppColors.text))),
               PremiumCrown(isPremium:child.isPremium),
               if(selected)...[const SizedBox(width:6), Icon(Icons.verified_rounded,color:context.area.primary,size:20)],
             ]),
             Text('${child.schoolYear}.º Ano${selected?' • Selecionado':''}',style:const TextStyle(fontSize:14,color:AppColors.muted)),
-          ]),
+          ])),
         ]))),
     ));
 }
