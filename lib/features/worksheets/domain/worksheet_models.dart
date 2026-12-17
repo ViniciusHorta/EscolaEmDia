@@ -44,3 +44,36 @@ class AssignedWorksheet {
     assignedAt:DateTime.parse(value['assignedAt'] as String),activeAttemptId:value['activeAttemptId'] as String?,latestAttemptId:value['latestAttemptId'] as String?,latestAttemptStatus:value['latestAttemptStatus'] as String?,latestAttemptNumber:value['latestAttemptNumber'] as int?,
     latestCompletedAttemptId:value['latestCompletedAttemptId'] as String?,latestCompletedAttemptNumber:value['latestCompletedAttemptNumber'] as int?);
 }
+
+/// Estado das fichas criadas por IA para uma criança (vaga do dia, máximo de perguntas).
+class AiWorksheetStatus {
+  const AiWorksheetStatus({required this.plan,required this.maxQuestions,required this.dailyLimit,required this.usedToday,required this.available});
+  final String plan;
+  final int maxQuestions,dailyLimit,usedToday;
+  final bool available;
+  bool get isPremium => plan=='premium';
+  static AiWorksheetStatus? tryParse(Object? value){
+    if(value is! Map||value['plan'] is! String)return null;
+    int? n(Object? v)=>v is num?v.toInt():null;
+    final max=n(value['maxQuestions']),limit=n(value['dailyLimit']);
+    if(max==null||limit==null)return null;
+    return AiWorksheetStatus(plan:value['plan'] as String,maxQuestions:max,dailyLimit:limit,
+      usedToday:n(value['usedToday']) ?? 0,available:value['available']==true);
+  }
+}
+
+/// Ficha criada por IA: já está atribuída à criança. [mix] diz quantas perguntas saíram de cada tipo.
+class AiWorksheetResult {
+  const AiWorksheetResult({required this.versionId,required this.choice,required this.trueFalse,required this.short,required this.open});
+  final String versionId;
+  /// Escolha múltipla, verdadeiro/falso, completar (resposta curta) e resposta aberta.
+  final int choice,trueFalse,short,open;
+  int get total=>choice+trueFalse+short+open;
+  static AiWorksheetResult? tryParse(Object? value){
+    if(value is! Map||value['worksheetVersionId'] is! String)return null;
+    final mix=value['mix'];
+    int n(String key)=>mix is Map&&mix[key] is num?(mix[key] as num).toInt():0;
+    return AiWorksheetResult(versionId:value['worksheetVersionId'] as String,
+      choice:n('mc'),trueFalse:n('tf'),short:n('short'),open:n('open'));
+  }
+}

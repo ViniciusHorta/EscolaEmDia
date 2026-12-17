@@ -1,0 +1,213 @@
+import 'package:flutter/material.dart';
+import '../../../core/theme/area_palette.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/request_id.dart';
+import '../../../shared/widgets/app_badge.dart';
+import '../../../shared/widgets/app_button.dart';
+import '../../../shared/widgets/app_card.dart';
+import '../../family/domain/family_models.dart';
+import '../data/worksheet_service.dart';
+import '../domain/worksheet_models.dart';
+
+/// Criar com IA uma ficha só para uma criança Premium (até ao máximo de perguntas, 1 por dia).
+/// O servidor sorteia quantas perguntas saem de cada tipo, conforme o ano e a disciplina.
+class AiWorksheetPage extends StatefulWidget {
+  const AiWorksheetPage({super.key,required this.child,required this.service,required this.onClose,required this.onViewChild,this.initialSubjectId,this.initialTopicId});
+  final ChildProfile child;
+  final WorksheetService service;
+  final VoidCallback onClose;
+  final Future<void> Function(String) onViewChild;
+  final String? initialSubjectId,initialTopicId;
+  @override State<AiWorksheetPage> createState()=>_AiWorksheetPageState();
+}
+
+class _AiWorksheetPageState extends State<AiWorksheetPage> {
+  List<SchoolSubject> subjects=[];
+  List<SchoolTopic> topics=[];
+  SchoolSubject? subject;
+  SchoolTopic? topic;
+  AiWorksheetStatus? status;
+  AiWorksheetResult? result;
+  bool loading=true,creating=false,loadingTopics=false;
+  String? error;
+  int? count;
+  String requestId=newRequestId();
+  int generation=0;
+
+  @override void initState(){super.initState();load();}
+
+  Future<void> load() async {
+    setState((){loading=true;error=null;});
+    try{
+      final data=await Future.wait([widget.service.subjects(schoolYear:widget.child.schoolYear),widget.service.aiStatus(widget.child.id)]);
+      if(!mounted)return;
+      final list=data[0] as List<SchoolSubject>;
+      final current=data[1] as AiWorksheetStatus?;
+      final initial=list.where((s)=>s.id==widget.initialSubjectId).firstOrNull;
+      setState((){subjects=list;status=current;count??=current?.maxQuestions;if(initial!=null)subject=initial;});
+      if(initial!=null)await loadTopics(preferred:widget.initialTopicId);
+    }on WorksheetException catch(failure){if(mounted)setState(()=>error=failure.message);}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+
+  Future<void> loadTopics({String? preferred}) async {
+    final target=subject;if(target==null)return;
+    final current=++generation;
+    setState((){loadingTopics=true;topics=[];topic=null;error=null;});
+    try{
+      final data=await widget.service.topics(target.id,widget.child.schoolYear);
+      if(mounted&&current==generation)setState((){topics=data;topic=data.where((t)=>t.id==preferred).firstOrNull;});
+    }on WorksheetException catch(failure){if(mounted&&current==generation)setState(()=>error=failure.message);}
+    finally{if(mounted&&current==generation)setState(()=>loadingTopics=false);}
+  }
+
+  bool get canCreate=>!creating&&!loading&&subject!=null&&topic!=null&&count!=null&&(status?.available??false);
+
+  Future<void> create() async {
+    if(!canCreate)return;
+    setState((){creating=true;error=null;});
+    try{
+      final created=await widget.service.createAiWorksheet(widget.child.id,
+        subjectId:subject!.id,topicId:topic!.id,questionCount:count!,requestId:requestId);
+      if(mounted)setState(()=>result=created);
+    }on WorksheetException catch(failure){
+      if(!mounted)return;
+      // Sem resposta do servidor (falha de rede) mantém-se o pedido: repetir não cria uma segunda ficha.
+      // Com resposta do servidor o pedido terminou, por isso o próximo toque é um pedido novo.
+      if(failure.code!=null)requestId=newRequestId();
+      setState(()=>error=failure.message);
+      try{final fresh=await widget.service.aiStatus(widget.child.id);if(mounted)setState(()=>status=fresh);}catch(_){}
+    }finally{if(mounted)setState(()=>creating=false);}
+  }
+
+  Future<void> viewChild() async {
+    try{await widget.onViewChild(widget.child.id);}
+    catch(_){if(mounted)setState(()=>error='Não foi possível abrir o espaço infantil. Tenta novamente.');}
+  }
+
+  Widget shell({required Widget body,String title='Ficha com IA'})=>Scaffold(
+    backgroundColor:context.area.background,
+    body:Column(children:[
+      SafeArea(bottom:false,child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:720),
+        child:Padding(padding:const EdgeInsets.fromLTRB(8,6,16,8),child:Row(children:[
+          IconButton(onPressed:creating?null:widget.onClose,tooltip:'Voltar',iconSize:28,icon:const Icon(Icons.arrow_back_rounded)),
+          const SizedBox(width:4),
+          Expanded(child:Semantics(header:true,child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis,
+            style:const TextStyle(fontSize:21,fontWeight:FontWeight.w700,color:AppColors.text)))),
+        ]))))),
+      Expanded(child:SingleChildScrollView(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:720),
+        child:Padding(padding:EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width<640?16:32,16,MediaQuery.sizeOf(context).width<640?16:32,32),child:body))))),
+    ]),
+  );
+
+  Widget sectionTitle(String text)=>Padding(padding:const EdgeInsets.only(top:24,bottom:10),
+    child:Semantics(header:true,child:Text(text,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w700,color:AppColors.text))));
+
+  Widget notice(String text,{bool strong=false})=>Padding(padding:const EdgeInsets.only(top:14),child:AppCard(
+    padding:const EdgeInsets.all(16),color:strong?const Color(0xFFFFF3CC):context.area.soft,
+    child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(strong?Icons.lock_clock_rounded:Icons.info_outline_rounded,color:strong?AppColors.amber:context.area.primary),
+      const SizedBox(width:12),
+      Expanded(child:Text(text,style:const TextStyle(fontSize:14,height:1.4,color:AppColors.text))),
+    ])));
+
+  Widget feedback()=>error==null?const SizedBox.shrink():Padding(padding:const EdgeInsets.only(top:16),
+    child:Semantics(liveRegion:true,child:Container(padding:const EdgeInsets.all(16),
+      decoration:BoxDecoration(color:AppColors.coralSoft,borderRadius:BorderRadius.circular(20)),
+      child:Text(error!,style:const TextStyle(color:AppColors.text)))));
+
+  String? get availabilityText{
+    final current=status;
+    if(current==null)return null;
+    if(!current.isPremium)return 'As fichas criadas por IA são só para crianças com Premium.';
+    if(!current.available)return 'Já criaste uma ficha com IA hoje para ${widget.child.displayName}. Amanhã podes criar outra.';
+    return null;
+  }
+
+  @override Widget build(BuildContext context){
+    if(result!=null)return done(result!);
+    final name=widget.child.displayName;
+    final blocked=availabilityText;
+    final maxQuestions=status?.maxQuestions??12;
+    final options=[for(var n=maxQuestions<4?1:4;n<=maxQuestions;n++)n];
+    return shell(body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(spacing:8,runSpacing:8,children:[
+        AppBadge(label:'Para $name • ${widget.child.schoolYear}.º ano',icon:Icons.workspace_premium_rounded,background:context.area.soft,color:AppColors.text),
+        const AppBadge(label:'Premium',icon:Icons.auto_awesome_rounded,background:Color(0xFFFFF3CC),color:AppColors.amber),
+      ]),
+      const SizedBox(height:16),
+      const Text('Cria uma ficha só para esta criança',style:TextStyle(fontSize:28,height:1.2,fontWeight:FontWeight.w800,color:AppColors.text)),
+      const SizedBox(height:8),
+      const Text('A IA escreve a ficha sobre o tema que escolheres e só tu e a criança a veem. '
+        'O tipo de perguntas (escolha múltipla, verdadeiro/falso, completar e resposta aberta) é escolhido por nós, adequado ao ano e à disciplina.',
+        style:TextStyle(fontSize:16,height:1.45,color:AppColors.muted)),
+      if(blocked!=null)notice(blocked,strong:true),
+      if(loading)const Padding(padding:EdgeInsets.all(32),child:Center(child:CircularProgressIndicator(semanticsLabel:'A carregar')))
+      else ...[
+        sectionTitle('Disciplina'),
+        if(subjects.isEmpty)const Text('Ainda não há disciplinas disponíveis para este ano.',style:TextStyle(color:AppColors.muted))
+        else Wrap(spacing:10,runSpacing:10,children:[for(final item in subjects)ChoiceChip(
+          label:Text(item.name),selected:subject?.id==item.id,
+          onSelected:creating?null:(_){if(subject?.id==item.id)return;setState(()=>subject=item);loadTopics();})]),
+        sectionTitle('Tema'),
+        if(subject==null)const Text('Escolhe uma disciplina para ver os temas.',style:TextStyle(color:AppColors.muted))
+        else if(loadingTopics)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator(semanticsLabel:'A carregar os temas')))
+        else if(topics.isEmpty)const Text('Ainda não existem temas para esta disciplina e ano.',style:TextStyle(color:AppColors.muted))
+        else AppCard(padding:const EdgeInsets.symmetric(vertical:6),child:Column(children:[
+          for(final item in topics)ListTile(
+            title:Text(item.name,style:TextStyle(fontWeight:topic?.id==item.id?FontWeight.w700:FontWeight.w500)),
+            leading:Icon(topic?.id==item.id?Icons.radio_button_checked_rounded:Icons.radio_button_unchecked_rounded,
+              color:topic?.id==item.id?context.area.primary:AppColors.muted),
+            selected:topic?.id==item.id,enabled:!creating,
+            onTap:()=>setState(()=>topic=item)),
+        ])),
+        sectionTitle('Número de perguntas'),
+        Wrap(spacing:10,runSpacing:10,children:[for(final n in options)ChoiceChip(
+          label:Text('$n'),selected:count==n,onSelected:creating?null:(_)=>setState(()=>count=n))]),
+        feedback(),
+        if(creating)notice('A criar a ficha de $name… pode demorar até um minuto. Não feches esta página.')
+        else ...[
+          const SizedBox(height:24),
+          AppButton(label:'Criar ficha com IA',icon:Icons.auto_awesome_rounded,loading:creating,onPressed:canCreate?create:null),
+          const SizedBox(height:6),
+          Text('Podes criar ${status?.dailyLimit??1} ficha${(status?.dailyLimit??1)==1?'':'s'} por dia para cada criança.',textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:14,color:AppColors.muted)),
+        ],
+      ],
+    ]));
+  }
+
+  Widget done(AiWorksheetResult created){
+    final name=widget.child.displayName;
+    final parts=[
+      (created.choice,'escolha múltipla'),(created.trueFalse,'verdadeiro/falso'),
+      (created.short,'completar'),(created.open,'resposta aberta'),
+    ].where((p)=>p.$1>0).toList();
+    return shell(title:'Ficha criada',body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Container(
+        padding:const EdgeInsets.fromLTRB(24,24,24,28),
+        decoration:BoxDecoration(borderRadius:BorderRadius.circular(36),
+          gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[context.area.soft,context.area.tint])),
+        child:Column(children:[
+          const AppBadge(label:'Ficha criada com sucesso!',icon:Icons.check_circle_outline_rounded,background:Color(0xFF10B981),color:Colors.white),
+          const SizedBox(height:20),
+          Semantics(header:true,child:Text('Ficha pronta para $name!',textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:28,height:1.2,fontWeight:FontWeight.w800,color:AppColors.text))),
+          const SizedBox(height:10),
+          Text('${subject?.name??''} • ${topic?.name??''}\nJá está disponível no espaço de $name.',textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:16,height:1.5,color:AppColors.muted)),
+          if(parts.isNotEmpty)...[
+            const SizedBox(height:16),
+            Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[
+              for(final p in parts)AppBadge(label:'${p.$1} ${p.$2}',background:Colors.white,color:AppColors.text)]),
+          ],
+        ]),
+      ),
+      const SizedBox(height:20),
+      if(error!=null)feedback(),
+      AppButton(label:'Ver o espaço de $name',icon:Icons.child_care_rounded,onPressed:viewChild),
+      const SizedBox(height:10),
+      AppButton(label:'Voltar',variant:AppButtonVariant.neutral,onPressed:widget.onClose),
+    ]));
+  }
+}

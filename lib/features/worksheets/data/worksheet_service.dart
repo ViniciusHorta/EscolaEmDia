@@ -35,6 +35,17 @@ class WorksheetService {
       throw const WorksheetException('Não foi possível confirmar a disponibilização da ficha. Tenta novamente.');
     }
   }
+  /// Vaga do dia e máximo de perguntas das fichas criadas por IA para a criança.
+  Future<AiWorksheetStatus?> aiStatus(String childId) async =>
+      AiWorksheetStatus.tryParse(await _request('/v1/children/$childId/ai-worksheets/status',function:'ai-worksheets'));
+  /// Cria com IA uma ficha privada para a criança (Premium, 1 por dia). Demora alguns segundos.
+  /// Repetir o mesmo [requestId] não cria outra ficha.
+  Future<AiWorksheetResult> createAiWorksheet(String childId,{required String subjectId,required String topicId,required int questionCount,required String requestId}) async {
+    final result=AiWorksheetResult.tryParse(await _request('/v1/children/$childId/ai-worksheets',function:'ai-worksheets',
+      method:HttpMethod.post,body:{'subjectId':subjectId,'topicId':topicId,'questionCount':questionCount,'clientRequestId':requestId}));
+    if(result==null)throw const WorksheetException('Não foi possível confirmar a criação da ficha. Vê no espaço da criança se já chegou.');
+    return result;
+  }
   Future<List<Map>> _list(String path,[Map<String,dynamic>? filters]) async {
     final items=<Map>[];String? cursor;final seen=<String>{};
     do {
@@ -48,14 +59,14 @@ class WorksheetService {
     }while(cursor!=null);
     return items;
   }
-  Future<Map> _request(String path,{HttpMethod method=HttpMethod.get,Map<String,dynamic>? query,Map<String,dynamic>? body}) async {
+  Future<Map> _request(String path,{String function='worksheets',HttpMethod method=HttpMethod.get,Map<String,dynamic>? query,Map<String,dynamic>? body}) async {
     try {
       var session=client.auth.currentSession;
       if(session?.isExpired==true)session=(await client.auth.refreshSession()).session;
       if(session==null)throw const WorksheetException('A tua sessão terminou. Entra novamente na conta.');
       final capability=parentToken();
       if(capability==null){onParentLocked();throw const WorksheetException('Desbloqueia a área do responsável para continuar.');}
-      final response=await client.functions.invoke('worksheets$path',method:method,queryParameters:query,body:body,
+      final response=await client.functions.invoke('$function$path',method:method,queryParameters:query,body:body,
         headers:{'Authorization':'Bearer ${session.accessToken}','X-Parent-Unlock':capability});
       if(response.data is! Map)throw const WorksheetException('Não foi possível confirmar o pedido.');
       return response.data as Map;

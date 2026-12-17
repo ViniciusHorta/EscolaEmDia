@@ -13,6 +13,7 @@ import '../../billing/domain/billing_models.dart';
 import '../../billing/presentation/premium_paywall.dart';
 import '../../family/domain/family_models.dart';
 import '../data/worksheet_service.dart';
+import 'ai_worksheet_page.dart';
 import '../domain/worksheet_models.dart';
 
 class PrepareWorksheetPage extends StatefulWidget {
@@ -48,6 +49,8 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   /// Onde a criança responde às perguntas abertas: 'typed' (na app) ou 'paper' (no caderno).
   String writtenAnswerMode='typed';
   int step=1;
+  /// Página «Criar ficha com IA» aberta (só para crianças Premium).
+  bool aiMode=false;
   /// Plano e utilização de hoje da criança selecionada (null enquanto carrega ou se falhar).
   ChildDailyAccess? access;
   int generation=0;
@@ -297,6 +300,12 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
 
   @override Widget build(BuildContext context){
     if(success)return confirmation();
+    if(aiMode&&child!=null){
+      return AiWorksheetPage(
+        key:ValueKey('ai-${child!.id}'),child:child!,service:widget.service,
+        initialSubjectId:subject?.id,initialTopicId:selectedTopics.firstOrNull,
+        onClose:()=>setState(()=>aiMode=false),onViewChild:widget.onViewChild);
+    }
     if(step==2&&worksheet!=null)return proposalPage();
     final ready=!busy&&!loading&&child!=null&&subject!=null&&selectedTopics.isNotEmpty;
     return shell(onBack:busy?null:widget.onClose,body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -313,6 +322,20 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
           onTap:busy||loading?null:(){if(child?.id==profile.id)return;setState(()=>child=profile);loadAccess();changeChild();})),
       ])),
       planNotice(),
+      if(access?.isPremium==true)Padding(padding:const EdgeInsets.only(top:14),child:AppCard(
+        padding:const EdgeInsets.all(16),color:const Color(0xFFFFF3CC),
+        child:Row(children:[
+          const Icon(Icons.auto_awesome_rounded,color:AppColors.amber),
+          const SizedBox(width:12),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Criar ficha com IA',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700,color:AppColors.text)),
+            const SizedBox(height:2),
+            Text('Até 12 perguntas sobre o tema que escolheres, feitas à medida de ${child?.displayName??'a criança'}. 1 por dia.',
+              style:const TextStyle(fontSize:14,height:1.35,color:AppColors.text)),
+          ])),
+          const SizedBox(width:8),
+          FilledButton(onPressed:busy||loading?null:()=>setState(()=>aiMode=true),child:const Text('Criar')),
+        ]))),
       sectionTitle('Disciplina principal',trailing:const AppBadge(label:'Obrigatório',background:AppColors.amberSoft,color:AppColors.amber)),
       if(subjects.isEmpty&&!loading)Text(child==null?'O catálogo ainda não tem disciplinas disponíveis.':'Ainda não há fichas publicadas para o ${child!.schoolYear}.º ano.'),
       LayoutBuilder(builder:(context,constraints){
