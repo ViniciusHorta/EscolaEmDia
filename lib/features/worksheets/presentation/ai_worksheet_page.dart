@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'ai_draft_review_page.dart';
 import '../../../core/theme/area_palette.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/request_id.dart';
@@ -33,7 +34,9 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
   static const detailsMax=500;
   int contentsGeneration=0;
   AiWorksheetStatus? status;
-  AiWorksheetResult? result;
+  /// Ficha gerada a rever (ainda não chegou à criança) e, depois de disponibilizada, o sorteio dos tipos.
+  AiWorksheetDraft? draft;
+  AiMix? published;
   bool loading=true,creating=false,loadingTopics=false;
   String? error;
   int? count;
@@ -93,7 +96,9 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
       final created=await widget.service.createAiWorksheet(widget.child.id,
         subjectId:subject!.id,topicId:topic!.id,questionCount:count!,requestId:requestId,
         contentId:content?.id,details:detailsController.text);
-      if(mounted)setState(()=>result=created);
+      // A ficha ainda não chegou à criança: o responsável vê-a e corrige-a primeiro.
+      final created0=await widget.service.aiDraft(widget.child.id,created.requestId);
+      if(mounted)setState(()=>draft=created0);
     }on WorksheetException catch(failure){
       if(!mounted)return;
       // Sem resposta do servidor (falha de rede) mantém-se o pedido: repetir não cria uma segunda ficha.
@@ -102,6 +107,22 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
       setState(()=>error=failure.message);
       try{final fresh=await widget.service.aiStatus(widget.child.id);if(mounted)setState(()=>status=fresh);}catch(_){}
     }finally{if(mounted)setState(()=>creating=false);}
+  }
+
+  /// Continua a rever um rascunho que ficou por disponibilizar.
+  Future<void> openDraft(String requestId) async {
+    if(creating)return;
+    setState((){creating=true;error=null;});
+    try{
+      final data=await widget.service.aiDraft(widget.child.id,requestId);
+      if(mounted)setState(()=>draft=data);
+    }on WorksheetException catch(failure){if(mounted)setState(()=>error=failure.message);}
+    finally{if(mounted)setState(()=>creating=false);}
+  }
+
+  Future<void> closeDraft() async {
+    setState(()=>draft=null);
+    try{final fresh=await widget.service.aiStatus(widget.child.id);if(mounted)setState(()=>status=fresh);}catch(_){}
   }
 
   Future<void> viewChild() async {
@@ -144,12 +165,18 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
     final current=status;
     if(current==null)return null;
     if(!current.isPremium)return 'As fichas criadas por IA são só para crianças com Premium.';
+    if(!current.available&&current.draft!=null)return null;
     if(!current.available)return 'Já criaste uma ficha com IA hoje para ${widget.child.displayName}. Amanhã podes criar outra.';
     return null;
   }
 
   @override Widget build(BuildContext context){
-    if(result!=null)return done(result!);
+    if(published!=null)return done(published!);
+    final reviewing=draft;
+    if(reviewing!=null){
+      return AiDraftReviewPage(key:ValueKey('draft-${reviewing.requestId}'),child:widget.child,draft:reviewing,service:widget.service,
+        onClose:closeDraft,onPublished:(mix)=>setState((){published=mix;draft=null;}));
+    }
     final name=widget.child.displayName;
     final blocked=availabilityText;
     final maxQuestions=status?.maxQuestions??12;
@@ -165,6 +192,16 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
       const Text('A IA escreve a ficha sobre o tema que escolheres e só tu e a criança a veem. '
         'O tipo de perguntas (escolha múltipla, verdadeiro/falso, completar e resposta aberta) é escolhido por nós, adequado ao ano e à disciplina.',
         style:TextStyle(fontSize:16,height:1.45,color:AppColors.muted)),
+      if(status?.draft!=null)Padding(padding:const EdgeInsets.only(top:14),child:AppCard(
+        padding:const EdgeInsets.all(16),color:const Color(0xFFFFF3CC),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('Tens uma ficha por rever: «${status!.draft!.title}»',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w700,color:AppColors.text)),
+          const SizedBox(height:4),
+          Text('Ainda não chegou a ${widget.child.displayName}. Vê a ficha, corrige o que quiseres e disponibiliza-a.',
+            style:const TextStyle(fontSize:14,height:1.4,color:AppColors.text)),
+          const SizedBox(height:10),
+          FilledButton(onPressed:creating?null:()=>openDraft(status!.draft!.requestId),child:const Text('Rever a ficha')),
+        ]))),
       if(blocked!=null)notice(blocked,strong:true),
       if(loading)const Padding(padding:EdgeInsets.all(32),child:Center(child:CircularProgressIndicator(semanticsLabel:'A carregar')))
       else ...[
@@ -219,19 +256,19 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
     ]));
   }
 
-  Widget done(AiWorksheetResult created){
+  Widget done(AiMix created){
     final name=widget.child.displayName;
     final parts=[
       (created.choice,'escolha múltipla'),(created.trueFalse,'verdadeiro/falso'),
-      (created.short,'completar'),(created.open,'resposta aberta'),
+      (created.short,'completar'),(created.open,'resposta escrita'),
     ].where((p)=>p.$1>0).toList();
-    return shell(title:'Ficha criada',body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    return shell(title:'Ficha disponibilizada',body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Container(
         padding:const EdgeInsets.fromLTRB(24,24,24,28),
         decoration:BoxDecoration(borderRadius:BorderRadius.circular(36),
           gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[context.area.soft,context.area.tint])),
         child:Column(children:[
-          const AppBadge(label:'Ficha criada com sucesso!',icon:Icons.check_circle_outline_rounded,background:Color(0xFF10B981),color:Colors.white),
+          const AppBadge(label:'Ficha disponibilizada!',icon:Icons.check_circle_outline_rounded,background:Color(0xFF10B981),color:Colors.white),
           const SizedBox(height:20),
           Semantics(header:true,child:Text('Ficha pronta para $name!',textAlign:TextAlign.center,
             style:const TextStyle(fontSize:28,height:1.2,fontWeight:FontWeight.w800,color:AppColors.text))),

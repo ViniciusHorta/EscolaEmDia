@@ -76,3 +76,18 @@ Deno.test("sanitizeDetails limita o tamanho e limpa controlos", () => {
   assert(sanitizeDetails(" x\u0000y\n\n z ") === "x y z");
   assert(sanitizeDetails(42) === "");
 });
+
+Deno.test("normalizeGenerated em modo edição aceita outra distribuição e rejeita fora dos limites", () => {
+  const two = { type: "multiple-choice", prompt: "?", options: [{ id: "a", text: "x" }, { id: "b", text: "y" }], correctAnswer: "b" };
+  const out = normalizeGenerated({ questions: [two, { type: "written", prompt: "Explica." }] }, null, 12);
+  assert((out.questions as any[])[0].correctAnswer === "b" && out.questions.length === 2);
+  for (const bad of [{ questions: [] }, { questions: Array(13).fill({ type: "written", prompt: "?" }) }]) {
+    let failed = false;
+    try { normalizeGenerated(bad, null, 12); } catch { failed = true; }
+    assert(failed);
+  }
+  // A IA continua a precisar de 3 a 4 opções.
+  let failed = false;
+  try { normalizeGenerated({ questions: [two] }, { mc: 1, tf: 0, short: 0, open: 0 }); } catch { failed = true; }
+  assert(failed);
+});

@@ -135,15 +135,21 @@ const str = (v: unknown, max: number) =>
   typeof v === "string" && v.trim() !== "" && v.length <= max ? v.trim() : null;
 
 // Devolve o conteúdo normalizado (ids q1…, opções a, b, c…) ou lança Error("GENERATION_INVALID: motivo").
-export function normalizeGenerated(raw: unknown, mix: Mix): GeneratedContent {
+// Com [mix] exige exatamente essa distribuição (resposta da IA). Com mix nulo é uma edição do responsável:
+// aceita qualquer distribuição entre 1 e [maxQuestions] perguntas e 2 a 6 opções por pergunta de escolha múltipla.
+export function normalizeGenerated(raw: unknown, mix: Mix | null, maxQuestions = 50): GeneratedContent {
   const bad = (why: string): never => {
     throw new Error(`GENERATION_INVALID: ${why}`);
   };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return bad("não é um objeto");
   const obj = raw as Record<string, unknown>;
   if (!Array.isArray(obj.questions)) return bad("sem perguntas");
-  const expected = mixTotal(mix);
-  if (obj.questions.length !== expected) return bad(`${obj.questions.length} perguntas em vez de ${expected}`);
+  if (mix) {
+    const expected = mixTotal(mix);
+    if (obj.questions.length !== expected) return bad(`${obj.questions.length} perguntas em vez de ${expected}`);
+  } else if (obj.questions.length < 1 || obj.questions.length > maxQuestions) {
+    return bad(`a ficha tem de ter entre 1 e ${maxQuestions} perguntas`);
+  }
 
   const counts = { mc: 0, tf: 0, written: 0 };
   const questions = obj.questions.map((item, index) => {
@@ -155,7 +161,7 @@ export function normalizeGenerated(raw: unknown, mix: Mix): GeneratedContent {
     const base = { id: `q${index + 1}`, prompt, ...(explanation ? { explanation } : {}) };
     if (q.type === "multiple-choice") {
       counts.mc++;
-      if (!Array.isArray(q.options) || q.options.length < 3 || q.options.length > 4)
+      if (!Array.isArray(q.options) || q.options.length < (mix ? 3 : 2) || q.options.length > (mix ? 4 : 6))
         return bad(`pergunta ${index + 1}: opções`);
       const ids = q.options.map((o) => String((o as Record<string, unknown>)?.id ?? ""));
       const texts = q.options.map((o) => str((o as Record<string, unknown>)?.text, 300));
@@ -163,7 +169,7 @@ export function normalizeGenerated(raw: unknown, mix: Mix): GeneratedContent {
         return bad(`pergunta ${index + 1}: opções vazias ou repetidas`);
       const correct = ids.indexOf(String(q.correctAnswer));
       if (new Set(ids).size !== ids.length || correct < 0) return bad(`pergunta ${index + 1}: resposta certa`);
-      const letters = "abcd";
+      const letters = "abcdef";
       return {
         ...base,
         type: "multiple-choice",
@@ -183,7 +189,7 @@ export function normalizeGenerated(raw: unknown, mix: Mix): GeneratedContent {
     return bad(`pergunta ${index + 1}: tipo desconhecido`);
   });
 
-  if (counts.mc !== mix.mc || counts.tf !== mix.tf || counts.written !== mix.short + mix.open)
+  if (mix && (counts.mc !== mix.mc || counts.tf !== mix.tf || counts.written !== mix.short + mix.open))
     return bad(`distribuição ${JSON.stringify(counts)} diferente da pedida`);
 
   const out: GeneratedContent = { questions };

@@ -45,12 +45,24 @@ class AssignedWorksheet {
     latestCompletedAttemptId:value['latestCompletedAttemptId'] as String?,latestCompletedAttemptNumber:value['latestCompletedAttemptNumber'] as int?);
 }
 
-/// Estado das fichas criadas por IA para uma criança (vaga do dia, máximo de perguntas).
+/// Rascunho de ficha por IA à espera de revisão do responsável.
+class AiDraftSummary {
+  const AiDraftSummary({required this.requestId,required this.title});
+  final String requestId,title;
+  static AiDraftSummary? tryParse(Object? value){
+    if(value is! Map||value['requestId'] is! String)return null;
+    return AiDraftSummary(requestId:value['requestId'] as String,title:'${value['title']??'Ficha com IA'}');
+  }
+}
+
+/// Estado das fichas criadas por IA para uma criança (vaga do dia, máximo de perguntas, rascunho por rever).
 class AiWorksheetStatus {
-  const AiWorksheetStatus({required this.plan,required this.maxQuestions,required this.dailyLimit,required this.usedToday,required this.available});
+  const AiWorksheetStatus({required this.plan,required this.maxQuestions,required this.dailyLimit,required this.usedToday,required this.available,this.draft});
   final String plan;
   final int maxQuestions,dailyLimit,usedToday;
   final bool available;
+  /// Ficha já gerada que o responsável ainda não disponibilizou à criança.
+  final AiDraftSummary? draft;
   bool get isPremium => plan=='premium';
   static AiWorksheetStatus? tryParse(Object? value){
     if(value is! Map||value['plan'] is! String)return null;
@@ -58,23 +70,46 @@ class AiWorksheetStatus {
     final max=n(value['maxQuestions']),limit=n(value['dailyLimit']);
     if(max==null||limit==null)return null;
     return AiWorksheetStatus(plan:value['plan'] as String,maxQuestions:max,dailyLimit:limit,
-      usedToday:n(value['usedToday']) ?? 0,available:value['available']==true);
+      usedToday:n(value['usedToday']) ?? 0,available:value['available']==true,draft:AiDraftSummary.tryParse(value['draft']));
   }
 }
 
-/// Ficha criada por IA: já está atribuída à criança. [mix] diz quantas perguntas saíram de cada tipo.
-class AiWorksheetResult {
-  const AiWorksheetResult({required this.versionId,required this.choice,required this.trueFalse,required this.short,required this.open});
-  final String versionId;
-  /// Escolha múltipla, verdadeiro/falso, completar (resposta curta) e resposta aberta.
+/// Quantas perguntas saíram de cada tipo no sorteio: escolha múltipla, verdadeiro/falso, completar e resposta aberta.
+class AiMix {
+  const AiMix({this.choice=0,this.trueFalse=0,this.short=0,this.open=0});
   final int choice,trueFalse,short,open;
   int get total=>choice+trueFalse+short+open;
-  static AiWorksheetResult? tryParse(Object? value){
-    if(value is! Map||value['worksheetVersionId'] is! String)return null;
-    final mix=value['mix'];
+  static AiMix parse(Object? mix){
     int n(String key)=>mix is Map&&mix[key] is num?(mix[key] as num).toInt():0;
-    return AiWorksheetResult(versionId:value['worksheetVersionId'] as String,
-      choice:n('mc'),trueFalse:n('tf'),short:n('short'),open:n('open'));
+    return AiMix(choice:n('mc'),trueFalse:n('tf'),short:n('short'),open:n('open'));
+  }
+}
+
+/// Resposta ao pedir a ficha: o rascunho foi gerado ([requestId]) mas ainda não chegou à criança.
+class AiWorksheetResult {
+  const AiWorksheetResult({required this.requestId,this.mix=const AiMix()});
+  final String requestId;
+  final AiMix mix;
+  static AiWorksheetResult? tryParse(Object? value){
+    if(value is! Map||value['requestId'] is! String)return null;
+    return AiWorksheetResult(requestId:value['requestId'] as String,mix:AiMix.parse(value['mix']));
+  }
+}
+
+/// Ficha gerada, para o responsável rever e corrigir antes de a disponibilizar.
+class AiWorksheetDraft {
+  const AiWorksheetDraft({required this.requestId,required this.title,required this.status,required this.content,required this.mix,this.subjectName,this.topicName,this.contentName});
+  final String requestId,title,status;
+  /// Mesmo formato das fichas: {instructions?, text?, questions:[…]}.
+  final Map content;
+  final AiMix mix;
+  final String? subjectName,topicName,contentName;
+  bool get isReady=>status=='ready';
+  static AiWorksheetDraft? tryParse(Object? value){
+    if(value is! Map||value['requestId'] is! String||value['content'] is! Map||value['content']['questions'] is! List)return null;
+    return AiWorksheetDraft(requestId:value['requestId'] as String,title:'${value['title']??'Ficha com IA'}',status:'${value['status']}',
+      content:value['content'] as Map,mix:AiMix.parse(value['mix']),subjectName:value['subjectName'] as String?,
+      topicName:value['topicName'] as String?,contentName:value['contentName'] as String?);
   }
 }
 

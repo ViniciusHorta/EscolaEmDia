@@ -3,6 +3,10 @@
 //   GET  /v1/children/:childId/ai-worksheets/contents?topicId=  → conteúdos da grade do tema
 //   POST /v1/children/:childId/ai-worksheets          → { subjectId, topicId, questionCount, clientRequestId,
 //                                                        contentId?, details? (texto livre, até 500 caracteres) }
+//        gera o RASCUNHO (ainda não chega à criança) e devolve { requestId, mix }
+//   GET  /v1/children/:childId/ai-worksheets/drafts/:requestId          → rascunho para rever
+//   PUT  /v1/children/:childId/ai-worksheets/drafts/:requestId          → { title, content } corrigido pelo responsável
+//   POST /v1/children/:childId/ai-worksheets/drafts/:requestId/publish → { writtenAnswerMode? } cria a ficha e atribui à criança
 // O número de questões de cada tipo é sorteado aqui (ponderado pela regra do ano e da disciplina,
 // configurável no admin); o Gemini só escreve o conteúdo dessa distribuição.
 // Segredos: GEMINI_API_KEY (obrigatório), GEMINI_MODEL (opcional).
@@ -29,6 +33,9 @@ const messages: Record<string, string> = {
   CHILD_NOT_FOUND: "Este perfil não está disponível.",
   PREMIUM_REQUIRED: "As fichas criadas por IA são só para crianças com Premium.",
   AI_DAILY_LIMIT_REACHED: "Já criaste uma ficha com IA hoje para esta criança. Tenta amanhã.",
+  REQUEST_NOT_FOUND: "Esta ficha já não está disponível.",
+  NOT_EDITABLE: "Esta ficha já foi disponibilizada ou já não pode ser alterada.",
+  INVALID_CONTENT: "A ficha tem de ter entre 1 e 12 perguntas, todas com enunciado e, nas de escolha múltipla, opções diferentes e uma resposta certa.",
   AI_IN_PROGRESS: "A ficha ainda está a ser criada. Aguarda um momento.",
   AI_UNAVAILABLE: "Não foi possível criar a ficha agora. Tenta novamente daqui a pouco; a vaga de hoje não foi gasta.",
   REQUEST_CONFLICT: "Este pedido já foi usado para outra ficha.",
@@ -46,6 +53,9 @@ const statusOf: Record<string, number> = {
   AI_DAILY_LIMIT_REACHED: 429,
   REQUEST_CONFLICT: 409,
   INVALID_REQUEST: 400,
+  REQUEST_NOT_FOUND: 404,
+  NOT_EDITABLE: 409,
+  INVALID_CONTENT: 400,
 };
 
 Deno.serve(async (req: Request) => {
@@ -54,9 +64,11 @@ Deno.serve(async (req: Request) => {
   const path = url.pathname
     .replace(/^\/functions\/v1(?=\/)/, "")
     .replace(/^\/ai-worksheets(?=\/|$)/, "");
-  const route = /^\/v1\/children\/([^/]+)\/ai-worksheets(\/status|\/contents)?$/.exec(path);
-  const operation = !route ? "unknown" : route[2] === "/status" ? "status" : route[2] === "/contents" ? "contents" : "create";
-  const corsPolicy = createCors(req, { methods: "GET, POST, OPTIONS", parentUnlock: true, retryAfter: false });
+  const route = /^\/v1\/children\/([^/]+)\/ai-worksheets(?:\/(status|contents)|\/drafts\/([^/]+)(\/publish)?)?$/.exec(path);
+  const draftId = route?.[3];
+  const operation = !route ? "unknown" : route[2] === "status" ? "status" : route[2] === "contents" ? "contents"
+    : draftId ? (route[4] ? "draft-publish" : req.method === "PUT" ? "draft-save" : "draft-get") : "create";
+  const corsPolicy = createCors(req, { methods: "GET, POST, PUT, OPTIONS", parentUnlock: true, retryAfter: false });
   const reply = (status: number, body: unknown, code?: string) => {
     console.info(JSON.stringify({ requestId, domain: "ai-worksheets", operation, status, ...(code ? { code } : {}) }));
     return new Response(JSON.stringify(body), {
@@ -71,9 +83,10 @@ Deno.serve(async (req: Request) => {
   if (!corsPolicy.allowed) return fail(403, "ORIGIN_NOT_ALLOWED");
   if (corsPolicy.preflightResponse) return corsPolicy.preflightResponse;
   if (operation === "unknown") return fail(404, "ROUTE_NOT_FOUND");
-  if (req.method !== (operation === "create" ? "POST" : "GET")) return fail(405, "METHOD_NOT_ALLOWED");
+  const expectedMethod = operation === "create" || operation === "draft-publish" ? "POST" : operation === "draft-save" ? "PUT" : "GET";
+  if (req.method !== expectedMethod) return fail(405, "METHOD_NOT_ALLOWED");
   const childId = route![1];
-  if (!uuid.test(childId)) return fail(400, "INVALID_REQUEST");
+  if (!uuid.test(childId) || (draftId !== undefined && !uuid.test(draftId))) return fail(400, "INVALID_REQUEST");
 
   let reserved: string | undefined;
   const admin = (() => {
@@ -111,16 +124,61 @@ Deno.serve(async (req: Request) => {
       return reply(200, { items: (data ?? []).map((c) => ({ id: c.id, name: c.name, semester: c.semester })) });
     }
 
-    // ---- POST: validar o pedido ----
-    if (!req.headers.get("content-type")?.includes("application/json")) return fail(400, "INVALID_REQUEST");
-    const raw = await req.text();
-    if (raw.length > 4096) return fail(400, "INVALID_REQUEST");
-    let body: Record<string, unknown>;
-    try {
-      body = JSON.parse(raw);
-    } catch {
-      return fail(400, "INVALID_REQUEST");
+    // Corpo JSON (limitado): o pedido de criação é pequeno; a ficha corrigida pode ter até 64 KB.
+    const readJson = async (limit: number): Promise<Record<string, unknown> | null> => {
+      if (!req.headers.get("content-type")?.includes("application/json")) return null;
+      const raw = await req.text();
+      if (raw.length > limit) return null;
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+
+    // ---- Rascunho: ver, corrigir, disponibilizar ----
+    if (draftId) {
+      const { data: draft, error: draftError } = await admin.rpc("ai_worksheet_get", { p_actor_id: user.id, p_request_id: draftId });
+      if (draftError || !draft) return fail(503, "STORAGE_UNAVAILABLE");
+      if (draft.error || draft.childId !== childId) return fail(404, "REQUEST_NOT_FOUND");
+      if (operation === "draft-get") return reply(200, draft);
+      if (operation === "draft-save") {
+        const body = await readJson(65536);
+        if (!body || Object.keys(body).some((k) => k !== "title" && k !== "content") || typeof body.title !== "string") {
+          return fail(400, "INVALID_REQUEST");
+        }
+        const { data: max } = await admin.rpc("billing_setting", { p_key: "ai_worksheet_max_questions" });
+        let content;
+        try {
+          content = normalizeGenerated(body.content, null, typeof max === "number" ? max : 12);
+        } catch {
+          return fail(400, "INVALID_CONTENT");
+        }
+        const title = body.title.replace(/\s+/g, " ").trim().slice(0, 160);
+        if (!title) return fail(400, "INVALID_CONTENT");
+        const { data: saved, error: saveError } = await admin.rpc("ai_worksheet_save", {
+          p_actor_id: user.id, p_request_id: draftId, p_title: title, p_content: content });
+        if (saveError || !saved) return fail(503, "STORAGE_UNAVAILABLE");
+        if (saved.error) return fail(statusOf[saved.error] ?? 400, saved.error);
+        return reply(200, { requestId: draftId, title, content });
+      }
+      // draft-publish
+      const body = (await readJson(1024)) ?? {};
+      if (Object.keys(body).some((k) => k !== "writtenAnswerMode") ||
+        (body.writtenAnswerMode !== undefined && body.writtenAnswerMode !== "typed" && body.writtenAnswerMode !== "paper")) {
+        return fail(400, "INVALID_REQUEST");
+      }
+      const { data: published, error: publishError } = await admin.rpc("ai_worksheet_publish", {
+        p_actor_id: user.id, p_request_id: draftId, p_written_answer_mode: body.writtenAnswerMode ?? "typed" });
+      if (publishError || !published) return fail(503, "STORAGE_UNAVAILABLE");
+      if (published.error) return fail(statusOf[published.error] ?? 400, published.error);
+      return reply(200, { worksheetVersionId: published.worksheetVersionId, assignmentId: published.assignmentId, mix: draft.mix });
     }
+
+    // ---- POST: validar o pedido de criação ----
+    const body = await readJson(4096);
+    if (!body) return fail(400, "INVALID_REQUEST");
     const { subjectId, topicId, questionCount, clientRequestId, contentId, details } = body ?? {};
     if (
       !body || typeof body !== "object" || Array.isArray(body) ||
@@ -170,9 +228,9 @@ Deno.serve(async (req: Request) => {
     if (reserveError || !res) return fail(503, "STORAGE_UNAVAILABLE");
     if (res.error) return fail(statusOf[res.error] ?? 400, res.error);
     if (res.replay) {
-      return res.status === "succeeded"
-        ? reply(200, { worksheetVersionId: res.worksheetVersionId, replay: true })
-        : fail(409, res.status === "pending" ? "AI_IN_PROGRESS" : "AI_UNAVAILABLE");
+      if (res.status === "ready") return reply(200, { requestId: res.requestId, status: "ready", replay: true });
+      if (res.status === "succeeded") return reply(200, { requestId: res.requestId, status: "succeeded", worksheetVersionId: res.worksheetVersionId, replay: true });
+      return fail(409, res.status === "pending" ? "AI_IN_PROGRESS" : "AI_UNAVAILABLE");
     }
     reserved = res.requestId as string;
     // Se a reserva voltou a sortear (replay não), usa o mix guardado: aqui é o mesmo que acabámos de enviar.
@@ -198,14 +256,15 @@ Deno.serve(async (req: Request) => {
 
     const date = new Intl.DateTimeFormat("pt-PT", { day: "2-digit", month: "2-digit", timeZone: "Europe/Lisbon" }).format(new Date());
     const title = `${topic.name} — ficha IA ${date}`.slice(0, 160);
-    const { data: done, error: completeError } = await admin.rpc("ai_worksheet_complete", {
+    const { data: done, error: readyError } = await admin.rpc("ai_worksheet_ready", {
       p_request_id: reserved, p_title: title, p_content: content,
     });
-    if (completeError || !done || done.error) {
-      await admin.rpc("ai_worksheet_fail", { p_request_id: reserved, p_error: done?.error ?? completeError?.message ?? "complete" });
+    if (readyError || !done || done.error) {
+      await admin.rpc("ai_worksheet_fail", { p_request_id: reserved, p_error: done?.error ?? readyError?.message ?? "ready" });
       return fail(502, "AI_UNAVAILABLE");
     }
-    return reply(201, { worksheetVersionId: done.worksheetVersionId, worksheetId: done.worksheetId, assignmentId: done.assignmentId, mix });
+    // A ficha só chega à criança depois de o responsável a rever e disponibilizar.
+    return reply(201, { requestId: reserved, status: "ready", mix });
   } catch (e) {
     console.error(JSON.stringify({ requestId, code: "INTERNAL_ERROR", detail: (e as Error).message?.slice(0, 300) }));
     if (reserved && admin) await admin.rpc("ai_worksheet_fail", { p_request_id: reserved, p_error: "internal" }).catch(() => {});

@@ -10,13 +10,16 @@ import 'package:escola_em_dia/features/worksheets/presentation/ai_worksheet_page
 const child = ChildProfile(id: 'c1', familyId: 'f1', displayName: 'Rita', schoolYear: 5, avatarId: 'fox', plan: 'premium');
 
 class FakeAi extends WorksheetService {
-  FakeAi({this.available = true, this.failWith}) : super(SupabaseClient('http://localhost:1', 'k',
+  FakeAi({this.available = true, this.failWith, this.draft}) : super(SupabaseClient('http://localhost:1', 'k',
     authOptions: const AuthClientOptions(autoRefreshToken: false)), parentToken: _token, onParentLocked: _none);
   static String? _token() => 'x';
   static void _none() {}
   final bool available;
   final WorksheetException? failWith;
+  final AiDraftSummary? draft;
   final requests = <Map<String, Object?>>[];
+  final saved = <Map<String, dynamic>>[];
+  final published = <String>[];
   @override
   Future<List<SchoolSubject>> subjects({int? schoolYear}) async => const [SchoolSubject('s1', 'Matemática')];
   @override
@@ -25,14 +28,34 @@ class FakeAi extends WorksheetService {
   Future<List<TopicContent>> aiContents(String childId, String topicId) async => const [TopicContent('k1', 'Frações equivalentes')];
   @override
   Future<AiWorksheetStatus?> aiStatus(String childId) async => AiWorksheetStatus(
-    plan: 'premium', maxQuestions: 12, dailyLimit: 1, usedToday: available ? 0 : 1, available: available);
+    plan: 'premium', maxQuestions: 12, dailyLimit: 1, usedToday: available ? 0 : 1, available: available, draft: draft);
   @override
   Future<AiWorksheetResult> createAiWorksheet(String childId, {required String subjectId, required String topicId,
       required int questionCount, required String requestId, String? contentId, String? details}) async {
     requests.add({'child': childId, 'subject': subjectId, 'topic': topicId, 'count': questionCount, 'id': requestId,
       'content': contentId, 'details': details});
     if (failWith != null) throw failWith!;
-    return const AiWorksheetResult(versionId: 'v1', choice: 5, trueFalse: 3, short: 2, open: 2);
+    return const AiWorksheetResult(requestId: 'r1', mix: AiMix(choice: 1, trueFalse: 1, short: 1, open: 0));
+  }
+  @override
+  Future<AiWorksheetDraft> aiDraft(String childId, String requestId) async => AiWorksheetDraft(
+    requestId: requestId, title: 'Frações — ficha IA', status: 'ready', mix: const AiMix(choice: 1, trueFalse: 1, short: 1),
+    subjectName: 'Matemática', topicName: 'Frações', content: {
+      'instructions': 'Vamos praticar!',
+      'questions': [
+        {'id': 'q1', 'type': 'multiple-choice', 'prompt': 'Quanto é 1/2 de 10?', 'options': [
+          {'id': 'a', 'text': '4'}, {'id': 'b', 'text': '5'}, {'id': 'c', 'text': '6'}], 'correctAnswer': 'b', 'explanation': 'Metade de 10.'},
+        {'id': 'q2', 'type': 'true_false', 'prompt': '1/4 é maior que 1/2.', 'correctAnswer': false},
+        {'id': 'q3', 'type': 'written', 'prompt': 'Metade de 8 é ____.', 'explanation': '4'},
+      ]});
+  @override
+  Future<void> saveAiDraft(String childId, String requestId, {required String title, required Map<String, dynamic> content}) async {
+    saved.add({'title': title, 'content': content});
+  }
+  @override
+  Future<AiMix> publishAiDraft(String childId, String requestId, {String writtenAnswerMode = 'typed'}) async {
+    published.add('$requestId:$writtenAnswerMode');
+    return const AiMix();
   }
 }
 
@@ -47,34 +70,96 @@ void main() {
     expect(status!.isPremium, isTrue);
     expect(status.available, isFalse);
     expect(AiWorksheetStatus.tryParse({'plan': 'free'}), isNull);
-    final result = AiWorksheetResult.tryParse({'worksheetVersionId': 'v', 'mix': {'mc': 5, 'tf': 3, 'short': 2, 'open': 2}});
-    expect(result!.total, 12);
+    final result = AiWorksheetResult.tryParse({'requestId': 'r', 'mix': {'mc': 5, 'tf': 3, 'short': 2, 'open': 2}});
+    expect(result!.mix.total, 12);
     expect(AiWorksheetResult.tryParse({'mix': {}}), isNull);
+    expect(AiWorksheetStatus.tryParse({'plan': 'premium', 'maxQuestions': 12, 'dailyLimit': 1, 'draft': {'requestId': 'r', 'title': 'T'}})!.draft!.requestId, 'r');
   });
 
-  testWidgets('Escolher disciplina e tema cria a ficha com o máximo de perguntas e mostra o sorteio', (tester) async {
-    tester.view.physicalSize = const Size(900, 1800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final service = FakeAi();
-    final viewed = <String>[];
-    await tester.pumpWidget(app(service, viewed: viewed));
+  Future<void> pickAndCreate(WidgetTester tester) async {
     await tester.pumpAndSettle();
-    expect(find.text('Criar ficha com IA'), findsOneWidget);
     await tester.tap(find.text('Matemática'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Frações'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Criar ficha com IA'));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('Criar gera um rascunho para rever: nada chega à criança até o responsável disponibilizar', (tester) async {
+    _tallView(tester);
+    final service = FakeAi();
+    final viewed = <String>[];
+    await tester.pumpWidget(app(service, viewed: viewed));
+    await pickAndCreate(tester);
     expect(service.requests.single['count'], 12);
     expect(service.requests.single['topic'], 't1');
+    // Rever: a ficha aparece completa e editável, e ainda não foi disponibilizada.
+    expect(find.text('Confere a ficha antes de a enviar'), findsOneWidget);
+    expect(find.text('Quanto é 1/2 de 10?'), findsOneWidget);
+    expect(service.published, isEmpty);
+    expect(find.text('Ficha pronta para Rita!'), findsNothing);
+    await tester.tap(find.text('Disponibilizar para Rita'));
+    await tester.pumpAndSettle();
+    expect(service.saved, isEmpty, reason: 'sem alterações não há nada para guardar');
+    expect(service.published, ['r1:typed']);
     expect(find.text('Ficha pronta para Rita!'), findsOneWidget);
-    expect(find.text('5 escolha múltipla'), findsOneWidget);
-    expect(find.text('2 completar'), findsOneWidget);
+    expect(find.text('1 escolha múltipla'), findsOneWidget);
+    expect(find.text('1 resposta escrita'), findsOneWidget);
     await tester.tap(find.text('Ver o espaço de Rita'));
     await tester.pumpAndSettle();
     expect(viewed, ['c1']);
+  });
+
+  testWidgets('O responsável corrige enunciado, resposta certa e retira uma pergunta antes de disponibilizar', (tester) async {
+    _tallView(tester);
+    final service = FakeAi();
+    await tester.pumpWidget(app(service));
+    await pickAndCreate(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Quanto é 1/2 de 10?'), 'Quanto é metade de 12?');
+    await tester.tap(find.byTooltip('Marcar como resposta certa').last); // opção C
+    await tester.tap(find.text('Verdadeira'));
+    await tester.tap(find.byTooltip('Retirar a pergunta 3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retirar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disponibilizar para Rita'));
+    await tester.pumpAndSettle();
+    final content = service.saved.single['content'] as Map;
+    final questions = content['questions'] as List;
+    expect(questions.length, 2);
+    expect(questions[0]['prompt'], 'Quanto é metade de 12?');
+    expect(questions[0]['correctAnswer'], 'c');
+    expect(questions[1]['correctAnswer'], true);
+    expect(content['instructions'], 'Vamos praticar!');
+    expect(service.published, ['r1:typed']);
+    expect(find.text('Ficha pronta para Rita!'), findsOneWidget);
+    expect(find.text('1 resposta escrita'), findsNothing);
+  });
+
+  testWidgets('Pergunta com enunciado vazio impede de disponibilizar', (tester) async {
+    _tallView(tester);
+    final service = FakeAi();
+    await tester.pumpWidget(app(service));
+    await pickAndCreate(tester);
+    await tester.enterText(find.widgetWithText(TextField, 'Metade de 8 é ____.'), '   ');
+    await tester.tap(find.text('Disponibilizar para Rita'));
+    await tester.pumpAndSettle();
+    expect(find.text('A pergunta 3 tem o enunciado vazio.'), findsOneWidget);
+    expect(service.saved, isEmpty);
+    expect(service.published, isEmpty);
+  });
+
+  testWidgets('Rascunho por rever de uma sessão anterior: oferece continuar', (tester) async {
+    _tallView(tester);
+    final service = FakeAi(available: false, draft: const AiDraftSummary(requestId: 'r9', title: 'Frações — ficha IA'));
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tens uma ficha por rever'), findsOneWidget);
+    expect(find.textContaining('Já criaste uma ficha com IA hoje'), findsNothing);
+    await tester.tap(find.text('Rever a ficha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confere a ficha antes de a enviar'), findsOneWidget);
   });
 
   testWidgets('Sem vaga hoje: avisa e não deixa criar', (tester) async {
@@ -139,6 +224,6 @@ void detailsTests() {
     await tester.pumpAndSettle();
     expect(service.requests.single['content'], 'k1');
     expect(service.requests.single['details'], '  Confunde com decimais  ');
-    expect(find.textContaining('Frações equivalentes'), findsWidgets);
+    expect(find.text('Confere a ficha antes de a enviar'), findsOneWidget);
   });
 }
