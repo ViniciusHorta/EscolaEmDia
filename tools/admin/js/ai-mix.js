@@ -1,0 +1,120 @@
+// Fichas por IA dos responsáveis (Premium): quanto de cada tipo de pergunta sai, por ano e disciplina.
+// Cada tipo tem um intervalo em %: ao criar a ficha o servidor sorteia um valor dentro de cada intervalo,
+// normaliza para 100 % e converte em número de perguntas. Requer a migration 202612170001.
+(() => {
+  'use strict';
+  const A = window.A, $ = A.$, esc = A.esc;
+  const M = A.aiMix = {};
+  let rules = [], loadError = null;
+
+  const TYPES = [
+    { key: 'mc', label: 'Escolha múltipla', short: 'EM' },
+    { key: 'tf', label: 'Verdadeiro/falso', short: 'V/F' },
+    { key: 'short', label: 'Completar (resposta curta)', short: 'Completar' },
+    { key: 'open', label: 'Resposta aberta', short: 'Aberta' },
+  ];
+
+  M.load = async () => {
+    try { rules = (await A.rpc('admin_list_ai_mix_rules')) || []; loadError = null; }
+    catch (e) { rules = []; loadError = `${e.message} — aplica a migration 202612170001.`; }
+  };
+
+  // Média esperada para n perguntas (pontos médios dos intervalos, normalizados).
+  function example(r, n = 12) {
+    const mid = TYPES.map((t) => (r[t.key][0] + r[t.key][1]) / 2), sum = mid.reduce((a, b) => a + b, 0) || 1;
+    return TYPES.map((t, i) => ({ t, n: Math.round((mid[i] / sum) * n * 10) / 10 })).filter((x) => x.n > 0)
+      .map((x) => `${x.n} ${x.t.short}`).join(' • ');
+  }
+  const range = (r) => (r[0] === r[1] ? `${r[0]} %` : `${r[0]}–${r[1]} %`);
+
+  function problem(r) {
+    const mins = TYPES.reduce((n, t) => n + r[t.key][0], 0), maxs = TYPES.reduce((n, t) => n + r[t.key][1], 0);
+    if (TYPES.some((t) => !(r[t.key][0] >= 0 && r[t.key][1] <= 100 && r[t.key][0] <= r[t.key][1]))) return 'Em cada tipo, o mínimo tem de ser ≤ máximo, entre 0 e 100.';
+    if (mins > 100) return `A soma dos mínimos é ${mins} %: não pode passar de 100 %.`;
+    if (maxs < 100) return `A soma dos máximos é ${maxs} %: tem de chegar a 100 %.`;
+    return '';
+  }
+
+  M.render = () => {
+    const box = $('aiMixBox');
+    if (!box) return;
+    if (loadError) { box.innerHTML = A.msg('err', esc(loadError)); return; }
+    const byYear = (y) => rules.filter((r) => r.schoolYear === y);
+    const row = (r, y) => `<tr>
+      <td>${r.subjectId ? '' : `<b>${y}.º ano</b>`}</td>
+      <td>${r.subjectId ? '↳ ' + esc(r.subjectName || '') : '<span class="muted">Todas as disciplinas</span>'}</td>
+      ${TYPES.map((t) => `<td>${range(r[t.key])}</td>`).join('')}
+      <td class="small muted">${esc(example(r))}</td>
+      <td class="actions"><button class="sm secondary" data-mix="edit" data-year="${y}" data-subject="${r.subjectId || ''}">Editar</button>
+        ${r.subjectId ? `<button class="sm danger" data-mix="del" data-id="${r.id}">Apagar</button>` : ''}</td></tr>`;
+    box.innerHTML = `<section><div style="overflow-x:auto"><table class="tbl">
+      <thead><tr><th>Ano</th><th>Disciplina</th>${TYPES.map((t) => `<th>${esc(t.short)}</th>`).join('')}<th>Exemplo (12 perguntas)</th><th></th></tr></thead>
+      <tbody>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((y) => byYear(y).map((r) => row(r, y)).join('')).join('')}</tbody></table></div>
+      <div class="row mt"><button id="aiMixAdd" class="sm secondary">+ Regra para uma disciplina</button></div></section>`;
+  };
+
+  async function edit(year, subjectId) {
+    const cur = rules.find((r) => r.schoolYear === year && (r.subjectId || '') === (subjectId || ''))
+      || rules.find((r) => r.schoolYear === year && !r.subjectId);
+    if (!cur) return;
+    const subjectName = subjectId ? A.subject(subjectId)?.name || '' : '';
+    const num = (t, i) => `<input name="${t.key}${i}" type="number" min="0" max="100" step="1" value="${cur[t.key][i]}" required style="width:80px">`;
+    const ok = await A.dialog({
+      title: `${year}.º ano • ${subjectId ? esc(subjectName) : 'todas as disciplinas'}`,
+      body: `<p class="hint">Percentagem de perguntas de cada tipo. Ao criar uma ficha sorteia-se um valor entre o mínimo e o máximo de cada tipo e ajusta-se tudo para 100 %.
+          Usa 0–0 para um tipo nunca sair. A soma dos mínimos não pode passar de 100 % e a dos máximos tem de chegar a 100 %.</p>
+        <table class="tbl"><thead><tr><th>Tipo</th><th>Mínimo %</th><th>Máximo %</th></tr></thead><tbody>
+          ${TYPES.map((t) => `<tr><td>${esc(t.label)}</td><td>${num(t, 0)}</td><td>${num(t, 1)}</td></tr>`).join('')}</tbody></table>`,
+      onSubmit: async (form) => {
+        const ranges = {};
+        TYPES.forEach((t) => { ranges[t.key] = [Number(form[t.key + 0].value), Number(form[t.key + 1].value)]; });
+        const p = problem(ranges);
+        if (p) throw new Error(p);
+        return A.rpc('admin_save_ai_mix_rule', { p_school_year: year, p_subject_id: subjectId || null, p_ranges: ranges });
+      },
+    });
+    if (!ok) return;
+    A.toast('ok', 'Regra guardada.');
+    await M.load(); M.render();
+  }
+
+  async function add() {
+    const year = await A.dialog({
+      title: 'Regra para uma disciplina',
+      body: `<div class="field"><label for="mxS">Disciplina</label><select id="mxS" name="subject" required>${A.subjectOptions('', '')}</select></div>
+        <div class="field"><label for="mxY">Ano</label><select id="mxY" name="year">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((y) => `<option value="${y}">${y}.º ano</option>`).join('')}</select></div>
+        <p class="hint">Começa com os valores do ano e podes ajustá-los a seguir.</p>`,
+      ok: 'Continuar',
+      onSubmit: async (form) => {
+        const subject = form.subject.value, y = Number(form.year.value);
+        const base = rules.find((r) => r.schoolYear === y && !r.subjectId);
+        if (!subject || !base) throw new Error('Escolhe a disciplina e o ano.');
+        if (!rules.some((r) => r.schoolYear === y && r.subjectId === subject)) {
+          await A.rpc('admin_save_ai_mix_rule', { p_school_year: y, p_subject_id: subject,
+            p_ranges: { mc: base.mc, tf: base.tf, short: base.short, open: base.open } });
+        }
+        return { subject, year: y };
+      },
+    });
+    if (!year || year === true) return;
+    await M.load(); M.render();
+    edit(year.year, year.subject);
+  }
+
+  async function remove(id) {
+    const r = rules.find((x) => x.id === id);
+    if (!r || !confirm(`Apagar a regra de ${r.subjectName} no ${r.schoolYear}.º ano?\n\nVolta a valer a regra geral do ano.`)) return;
+    try { await A.rpc('admin_delete_ai_mix_rule', { p_id: id }); await M.load(); M.render(); A.toast('ok', 'Regra apagada.'); }
+    catch (e) { A.fail(e); }
+  }
+
+  M.init = () => {
+    $('aiMixBox').addEventListener('click', (ev) => {
+      if (ev.target.id === 'aiMixAdd') return add();
+      const b = ev.target.closest('[data-mix]');
+      if (!b) return;
+      if (b.dataset.mix === 'edit') edit(Number(b.dataset.year), b.dataset.subject || null);
+      if (b.dataset.mix === 'del') remove(b.dataset.id);
+    });
+  };
+})();
