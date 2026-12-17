@@ -1,6 +1,8 @@
 // Fichas geradas por IA para crianças Premium (área do responsável, exige Auth + desbloqueio).
 //   GET  /v1/children/:childId/ai-worksheets/status   → vaga do dia, máximo de questões
-//   POST /v1/children/:childId/ai-worksheets          → { subjectId, topicId, questionCount, clientRequestId }
+//   GET  /v1/children/:childId/ai-worksheets/contents?topicId=  → conteúdos da grade do tema
+//   POST /v1/children/:childId/ai-worksheets          → { subjectId, topicId, questionCount, clientRequestId,
+//                                                        contentId?, details? (texto livre, até 500 caracteres) }
 // O número de questões de cada tipo é sorteado aqui (ponderado pela regra do ano e da disciplina,
 // configurável no admin); o Gemini só escreve o conteúdo dessa distribuição.
 // Segredos: GEMINI_API_KEY (obrigatório), GEMINI_MODEL (opcional).
@@ -15,6 +17,7 @@ import {
   type MixRule,
   normalizeGenerated,
   sampleMix,
+  sanitizeDetails,
 } from "../_shared/ai_worksheet.ts";
 
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -51,8 +54,8 @@ Deno.serve(async (req: Request) => {
   const path = url.pathname
     .replace(/^\/functions\/v1(?=\/)/, "")
     .replace(/^\/ai-worksheets(?=\/|$)/, "");
-  const route = /^\/v1\/children\/([^/]+)\/ai-worksheets(\/status)?$/.exec(path);
-  const operation = !route ? "unknown" : route[2] ? "status" : "create";
+  const route = /^\/v1\/children\/([^/]+)\/ai-worksheets(\/status|\/contents)?$/.exec(path);
+  const operation = !route ? "unknown" : route[2] === "/status" ? "status" : route[2] === "/contents" ? "contents" : "create";
   const corsPolicy = createCors(req, { methods: "GET, POST, OPTIONS", parentUnlock: true, retryAfter: false });
   const reply = (status: number, body: unknown, code?: string) => {
     console.info(JSON.stringify({ requestId, domain: "ai-worksheets", operation, status, ...(code ? { code } : {}) }));
@@ -68,7 +71,7 @@ Deno.serve(async (req: Request) => {
   if (!corsPolicy.allowed) return fail(403, "ORIGIN_NOT_ALLOWED");
   if (corsPolicy.preflightResponse) return corsPolicy.preflightResponse;
   if (operation === "unknown") return fail(404, "ROUTE_NOT_FOUND");
-  if (req.method !== (operation === "status" ? "GET" : "POST")) return fail(405, "METHOD_NOT_ALLOWED");
+  if (req.method !== (operation === "create" ? "POST" : "GET")) return fail(405, "METHOD_NOT_ALLOWED");
   const childId = route![1];
   if (!uuid.test(childId)) return fail(400, "INVALID_REQUEST");
 
@@ -96,26 +99,41 @@ Deno.serve(async (req: Request) => {
       return reply(200, data);
     }
 
+    if (operation === "contents") {
+      const topicParam = url.searchParams.get("topicId") ?? "";
+      if (!uuid.test(topicParam)) return fail(400, "INVALID_REQUEST");
+      const { data: access, error: accessError } = await admin.rpc("ai_worksheet_status", { p_actor_id: user.id, p_child_id: childId });
+      if (accessError || !access) return fail(503, "STORAGE_UNAVAILABLE");
+      if (access.error) return fail(statusOf[access.error] ?? 400, access.error);
+      const { data, error } = await admin.from("topic_contents").select("id,name,semester")
+        .eq("topic_id", topicParam).order("position").order("name").limit(100);
+      if (error) return fail(503, "STORAGE_UNAVAILABLE");
+      return reply(200, { items: (data ?? []).map((c) => ({ id: c.id, name: c.name, semester: c.semester })) });
+    }
+
     // ---- POST: validar o pedido ----
     if (!req.headers.get("content-type")?.includes("application/json")) return fail(400, "INVALID_REQUEST");
     const raw = await req.text();
-    if (raw.length > 1024) return fail(400, "INVALID_REQUEST");
+    if (raw.length > 4096) return fail(400, "INVALID_REQUEST");
     let body: Record<string, unknown>;
     try {
       body = JSON.parse(raw);
     } catch {
       return fail(400, "INVALID_REQUEST");
     }
-    const { subjectId, topicId, questionCount, clientRequestId } = body ?? {};
+    const { subjectId, topicId, questionCount, clientRequestId, contentId, details } = body ?? {};
     if (
       !body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).some((k) => !["subjectId", "topicId", "questionCount", "clientRequestId"].includes(k)) ||
+      Object.keys(body).some((k) => !["subjectId", "topicId", "questionCount", "clientRequestId", "contentId", "details"].includes(k)) ||
+      (contentId != null && (typeof contentId !== "string" || !uuid.test(contentId))) ||
+      (details != null && (typeof details !== "string" || details.length > 1000)) ||
       typeof subjectId !== "string" || !uuid.test(subjectId) ||
       typeof topicId !== "string" || !uuid.test(topicId) ||
       typeof clientRequestId !== "string" || !uuid.test(clientRequestId) ||
       !Number.isInteger(questionCount) || (questionCount as number) < 1 || (questionCount as number) > 50
     ) return fail(400, "INVALID_REQUEST");
     const count = questionCount as number;
+    const cleanDetails = sanitizeDetails(details);
 
     const apiKey = Deno.env.get("GEMINI_API_KEY");
     if (!apiKey) {
@@ -128,6 +146,12 @@ Deno.serve(async (req: Request) => {
     const { data: subject } = await admin.from("subjects").select("name").eq("id", subjectId).maybeSingle();
     const { data: topic } = await admin.from("topics").select("name").eq("id", topicId).maybeSingle();
     if (!child || !subject || !topic) return fail(404, "CHILD_NOT_FOUND");
+    let contentName: string | null = null;
+    if (typeof contentId === "string") {
+      const { data: content } = await admin.from("topic_contents").select("name").eq("id", contentId).eq("topic_id", topicId).maybeSingle();
+      if (!content) return fail(400, "INVALID_REQUEST");
+      contentName = content.name;
+    }
     const { data: rule, error: ruleError } = await admin.rpc("ai_mix_rule", { p_school_year: child.school_year, p_subject_id: subjectId });
     if (ruleError || !rule) return fail(503, "STORAGE_UNAVAILABLE");
     let mix: Mix;
@@ -141,6 +165,7 @@ Deno.serve(async (req: Request) => {
     const { data: res, error: reserveError } = await admin.rpc("ai_worksheet_reserve", {
       p_actor_id: user.id, p_child_id: childId, p_subject_id: subjectId, p_topic_id: topicId,
       p_question_count: count, p_mix: mix, p_request_id: clientRequestId,
+      p_content_id: typeof contentId === "string" ? contentId : null, p_details: cleanDetails || null,
     });
     if (reserveError || !res) return fail(503, "STORAGE_UNAVAILABLE");
     if (res.error) return fail(statusOf[res.error] ?? 400, res.error);
@@ -154,7 +179,7 @@ Deno.serve(async (req: Request) => {
 
     // ---- Gerar (uma segunda tentativa se o JSON vier fora da distribuição pedida) ----
     const model = Deno.env.get("GEMINI_MODEL") || DEFAULT_MODEL;
-    const prompt = buildPrompt({ subject: subject.name, topic: topic.name, year: child.school_year, mix });
+    const prompt = buildPrompt({ subject: subject.name, topic: topic.name, year: child.school_year, mix, content: contentName, details: cleanDetails });
     let content;
     let lastError = "";
     for (let attempt = 0; attempt < 2 && !content; attempt++) {

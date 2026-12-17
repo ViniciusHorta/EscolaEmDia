@@ -38,11 +38,18 @@ class WorksheetService {
   /// Vaga do dia e máximo de perguntas das fichas criadas por IA para a criança.
   Future<AiWorksheetStatus?> aiStatus(String childId) async =>
       AiWorksheetStatus.tryParse(await _request('/v1/children/$childId/ai-worksheets/status',function:'ai-worksheets'));
+  /// Conteúdos da grade de um tema, para afinar o pedido de uma ficha por IA.
+  Future<List<TopicContent>> aiContents(String childId,String topicId) async {
+    final items=(await _request('/v1/children/$childId/ai-worksheets/contents',function:'ai-worksheets',query:{'topicId':topicId}))['items'];
+    if(items is! List)throw const WorksheetException('Não foi possível ler os conteúdos do tema.');
+    return items.whereType<Map>().map(TopicContent.fromJson).toList();
+  }
   /// Cria com IA uma ficha privada para a criança (Premium, 1 por dia). Demora alguns segundos.
   /// Repetir o mesmo [requestId] não cria outra ficha.
-  Future<AiWorksheetResult> createAiWorksheet(String childId,{required String subjectId,required String topicId,required int questionCount,required String requestId}) async {
+  Future<AiWorksheetResult> createAiWorksheet(String childId,{required String subjectId,required String topicId,required int questionCount,required String requestId,String? contentId,String? details}) async {
     final result=AiWorksheetResult.tryParse(await _request('/v1/children/$childId/ai-worksheets',function:'ai-worksheets',
-      method:HttpMethod.post,body:{'subjectId':subjectId,'topicId':topicId,'questionCount':questionCount,'clientRequestId':requestId}));
+      method:HttpMethod.post,body:{'subjectId':subjectId,'topicId':topicId,'questionCount':questionCount,'clientRequestId':requestId,
+        if(contentId!=null)'contentId':contentId,if(details!=null&&details.trim().isNotEmpty)'details':details.trim()}));
     if(result==null)throw const WorksheetException('Não foi possível confirmar a criação da ficha. Vê no espaço da criança se já chegou.');
     return result;
   }

@@ -26,6 +26,12 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
   List<SchoolTopic> topics=[];
   SchoolSubject? subject;
   SchoolTopic? topic;
+  List<TopicContent> contents=[];
+  TopicContent? content;
+  bool loadingContents=false;
+  final detailsController=TextEditingController();
+  static const detailsMax=500;
+  int contentsGeneration=0;
   AiWorksheetStatus? status;
   AiWorksheetResult? result;
   bool loading=true,creating=false,loadingTopics=false;
@@ -35,6 +41,7 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
   int generation=0;
 
   @override void initState(){super.initState();load();}
+  @override void dispose(){detailsController.dispose();super.dispose();}
 
   Future<void> load() async {
     setState((){loading=true;error=null;});
@@ -56,9 +63,25 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
     setState((){loadingTopics=true;topics=[];topic=null;error=null;});
     try{
       final data=await widget.service.topics(target.id,widget.child.schoolYear);
-      if(mounted&&current==generation)setState((){topics=data;topic=data.where((t)=>t.id==preferred).firstOrNull;});
+      if(mounted&&current==generation){
+        setState((){topics=data;topic=data.where((t)=>t.id==preferred).firstOrNull;});
+        if(topic!=null)loadContents();
+      }
     }on WorksheetException catch(failure){if(mounted&&current==generation)setState(()=>error=failure.message);}
     finally{if(mounted&&current==generation)setState(()=>loadingTopics=false);}
+  }
+
+  /// Conteúdos do tema escolhido (opcionais: sem eles a ficha cobre o tema todo).
+  Future<void> loadContents() async {
+    final target=topic;
+    final current=++contentsGeneration;
+    setState((){contents=[];content=null;loadingContents=target!=null;});
+    if(target==null)return;
+    try{
+      final data=await widget.service.aiContents(widget.child.id,target.id);
+      if(mounted&&current==contentsGeneration)setState(()=>contents=data);
+    }catch(_){/* Sem conteúdos a ficha cobre o tema todo. */}
+    finally{if(mounted&&current==contentsGeneration)setState(()=>loadingContents=false);}
   }
 
   bool get canCreate=>!creating&&!loading&&subject!=null&&topic!=null&&count!=null&&(status?.available??false);
@@ -68,7 +91,8 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
     setState((){creating=true;error=null;});
     try{
       final created=await widget.service.createAiWorksheet(widget.child.id,
-        subjectId:subject!.id,topicId:topic!.id,questionCount:count!,requestId:requestId);
+        subjectId:subject!.id,topicId:topic!.id,questionCount:count!,requestId:requestId,
+        contentId:content?.id,details:detailsController.text);
       if(mounted)setState(()=>result=created);
     }on WorksheetException catch(failure){
       if(!mounted)return;
@@ -148,7 +172,7 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
         if(subjects.isEmpty)const Text('Ainda não há disciplinas disponíveis para este ano.',style:TextStyle(color:AppColors.muted))
         else Wrap(spacing:10,runSpacing:10,children:[for(final item in subjects)ChoiceChip(
           label:Text(item.name),selected:subject?.id==item.id,
-          onSelected:creating?null:(_){if(subject?.id==item.id)return;setState(()=>subject=item);loadTopics();})]),
+          onSelected:creating?null:(_){if(subject?.id==item.id)return;setState((){subject=item;contents=[];content=null;});loadTopics();})]),
         sectionTitle('Tema'),
         if(subject==null)const Text('Escolhe uma disciplina para ver os temas.',style:TextStyle(color:AppColors.muted))
         else if(loadingTopics)const Padding(padding:EdgeInsets.all(16),child:Center(child:CircularProgressIndicator(semanticsLabel:'A carregar os temas')))
@@ -159,8 +183,26 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
             leading:Icon(topic?.id==item.id?Icons.radio_button_checked_rounded:Icons.radio_button_unchecked_rounded,
               color:topic?.id==item.id?context.area.primary:AppColors.muted),
             selected:topic?.id==item.id,enabled:!creating,
-            onTap:()=>setState(()=>topic=item)),
+            onTap:()=>setState((){if(topic?.id==item.id)return;topic=item;loadContents();})),
         ])),
+        if(topic!=null&&loadingContents)const Padding(padding:EdgeInsets.only(top:16),child:Center(child:CircularProgressIndicator(semanticsLabel:'A carregar os conteúdos')))
+        else if(topic!=null&&contents.isNotEmpty)...[
+          sectionTitle('Conteúdo (opcional)'),
+          const Padding(padding:EdgeInsets.only(bottom:10),child:Text('Para focar a ficha num ponto do tema. Sem escolher, cobre o tema todo.',
+            style:TextStyle(fontSize:14,color:AppColors.muted))),
+          Wrap(spacing:10,runSpacing:10,children:[for(final item in contents)ChoiceChip(
+            label:Text(item.name),selected:content?.id==item.id,
+            onSelected:creating?null:(on)=>setState(()=>content=on?item:null))]),
+        ],
+        sectionTitle('Mais detalhes (opcional)'),
+        TextField(
+          controller:detailsController,enabled:!creating,maxLength:detailsMax,minLines:3,maxLines:5,
+          textInputAction:TextInputAction.newline,
+          decoration:InputDecoration(
+            hintText:'Ex.: ${widget.child.displayName} confunde frações com números decimais; usar exemplos de futebol.',
+            filled:true,fillColor:context.area.soft,
+            border:OutlineInputBorder(borderRadius:BorderRadius.circular(20),borderSide:BorderSide.none),
+            focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(20),borderSide:BorderSide(color:context.area.primary,width:2)))),
         sectionTitle('Número de perguntas'),
         Wrap(spacing:10,runSpacing:10,children:[for(final n in options)ChoiceChip(
           label:Text('$n'),selected:count==n,onSelected:creating?null:(_)=>setState(()=>count=n))]),
@@ -194,7 +236,7 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
           Semantics(header:true,child:Text('Ficha pronta para $name!',textAlign:TextAlign.center,
             style:const TextStyle(fontSize:28,height:1.2,fontWeight:FontWeight.w800,color:AppColors.text))),
           const SizedBox(height:10),
-          Text('${subject?.name??''} • ${topic?.name??''}\nJá está disponível no espaço de $name.',textAlign:TextAlign.center,
+          Text('${subject?.name??''} • ${topic?.name??''}${content==null?'':' • ${content!.name}'}\nJá está disponível no espaço de $name.',textAlign:TextAlign.center,
             style:const TextStyle(fontSize:16,height:1.5,color:AppColors.muted)),
           if(parts.isNotEmpty)...[
             const SizedBox(height:16),

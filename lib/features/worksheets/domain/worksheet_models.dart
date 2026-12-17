@@ -77,3 +77,10 @@ class AiWorksheetResult {
       choice:n('mc'),trueFalse:n('tf'),short:n('short'),open:n('open'));
   }
 }
+
+/// Conteúdo da grade curricular dentro de um tema (ex.: «Frações equivalentes»).
+class TopicContent {
+  const TopicContent(this.id,this.name);
+  final String id,name;
+  factory TopicContent.fromJson(Map value)=>TopicContent(value['id'] as String,value['name'] as String);
+}

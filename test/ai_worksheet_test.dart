@@ -22,12 +22,15 @@ class FakeAi extends WorksheetService {
   @override
   Future<List<SchoolTopic>> topics(String subjectId, int year) async => const [SchoolTopic('t1', 'Frações')];
   @override
+  Future<List<TopicContent>> aiContents(String childId, String topicId) async => const [TopicContent('k1', 'Frações equivalentes')];
+  @override
   Future<AiWorksheetStatus?> aiStatus(String childId) async => AiWorksheetStatus(
     plan: 'premium', maxQuestions: 12, dailyLimit: 1, usedToday: available ? 0 : 1, available: available);
   @override
   Future<AiWorksheetResult> createAiWorksheet(String childId, {required String subjectId, required String topicId,
-      required int questionCount, required String requestId}) async {
-    requests.add({'child': childId, 'subject': subjectId, 'topic': topicId, 'count': questionCount, 'id': requestId});
+      required int questionCount, required String requestId, String? contentId, String? details}) async {
+    requests.add({'child': childId, 'subject': subjectId, 'topic': topicId, 'count': questionCount, 'id': requestId,
+      'content': contentId, 'details': details});
     if (failWith != null) throw failWith!;
     return const AiWorksheetResult(versionId: 'v1', choice: 5, trueFalse: 3, short: 2, open: 2);
   }
@@ -38,6 +41,7 @@ Widget app(FakeAi service, {List<String>? viewed}) => MaterialApp(
   home: AiWorksheetPage(child: child, service: service, onClose: () {}, onViewChild: (id) async => viewed?.add(id)));
 
 void main() {
+  detailsTests();
   test('AiWorksheetStatus e AiWorksheetResult lêem a resposta do servidor', () {
     final status = AiWorksheetStatus.tryParse({'plan': 'premium', 'maxQuestions': 12, 'dailyLimit': 1, 'usedToday': 1, 'available': false});
     expect(status!.isPremium, isTrue);
@@ -108,5 +112,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.requests.length, 2);
     expect(service.requests[0]['id'], isNot(service.requests[1]['id']));
+  });
+}
+
+void _tallView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(900, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+void detailsTests() {
+  testWidgets('Conteúdo e detalhes escritos pelo responsável seguem no pedido', (tester) async {
+    _tallView(tester);
+    final service = FakeAi();
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Matemática'));
+    await tester.pumpAndSettle();
+    expect(find.text('Conteúdo (opcional)'), findsNothing);
+    await tester.tap(find.text('Frações'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Frações equivalentes'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '  Confunde com decimais  ');
+    await tester.tap(find.text('Criar ficha com IA'));
+    await tester.pumpAndSettle();
+    expect(service.requests.single['content'], 'k1');
+    expect(service.requests.single['details'], '  Confunde com decimais  ');
+    expect(find.textContaining('Frações equivalentes'), findsWidgets);
   });
 }
