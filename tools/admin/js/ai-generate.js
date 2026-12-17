@@ -51,7 +51,7 @@ Regras de conteúdo:
 • Começa com uma "instructions" curta e amigável para a criança.
 ${avoid.length ? `• NÃO repitas nem reformules estas perguntas, que já existem noutras fichas deste conteúdo:\n${avoid.map((p) => `  - ${p}`).join('\n')}\n` : ''}${extra ? `\nIndicações adicionais: ${extra}\n` : ''}
 Imagens:
-• Só pede imagem numa pergunta quando ela ajuda MESMO a perceber ou a responder (observar uma cena, uma figura, uma capa, um gráfico simples). Se não for preciso, não peças. No máximo ${maxImages} imagem(ns) nesta ficha.
+• Só pede imagem numa pergunta quando a imagem FAZ PARTE do enunciado, isto é, a criança precisa de a ver para responder (observar uma cena, uma figura, uma capa, um gráfico simples, contar objetos, ler uma letra ou palavra escrita). Nunca peças imagens só para ilustrar ou decorar: se a pergunta se responde sem ver a imagem, não peças imagem. No máximo ${maxImages} imagem(ns) nesta ficha.
 • Numa pergunta com imagem, acrescenta "imageRequest": { "description": "descrição completa da cena para gerar ou procurar a imagem", "text": "texto exato que tem de aparecer escrito na imagem (só se for preciso; senão omite)", "alt": "texto alternativo curto para leitores de ecrã (até 200 caracteres)" }.
 • A descrição diz tudo o que a imagem tem de mostrar (e o que NÃO pode mostrar, se a resposta depender disso).
 • Por omissão a imagem não tem texto nem letras. Se a pergunta depender de letras, sílabas, palavras ou números escritos na imagem (ex.: «Qual é a letra que está no balão?», «Que palavra está no cartaz?»), põe em "text" exatamente o que tem de aparecer escrito (ex.: "B" ou "A, E, O") e diz na descrição onde aparece (ex.: «a letra B grande dentro de um balão vermelho»).
