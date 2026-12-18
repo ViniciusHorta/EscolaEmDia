@@ -329,9 +329,9 @@ class _AiDraftReviewPageState extends State<AiDraftReviewPage> {
               const SizedBox(height: 14),
               const Text('Confere a ficha antes de a enviar', style: TextStyle(fontSize: 26, height: 1.2, fontWeight: FontWeight.w800, color: AppColors.text)),
               const SizedBox(height: 8),
-              Text('A ficha foi escrita por uma IA e pode ter erros. Lê tudo e corrige o que quiseres: enunciados, opções, respostas certas, ou retira perguntas. '
-                  '$name só a vê depois de tocares em «Disponibilizar».',
-                  style: const TextStyle(fontSize: 15, height: 1.45, color: AppColors.muted)),
+              _Note(icon: Icons.warning_amber_rounded, text: 'Feita por IA, pode ter erros. Confere e corrige o que precisares.'),
+              const SizedBox(height: 6),
+              _Note(icon: Icons.visibility_off_outlined, text: '$name só vê a ficha depois de tocares em «Disponibilizar».'),
               const SizedBox(height: 18),
               TextField(controller: title, enabled: !busy, maxLength: 160, onChanged: (_) => touch(() {}), decoration: fieldDecoration('Título da ficha')),
               const SizedBox(height: 10),
@@ -368,4 +368,17 @@ class _AiDraftReviewPageState extends State<AiDraftReviewPage> {
       ),
     );
   }
+}
+
+/// Aviso curto de uma linha, em letra pequena, com ícone.
+class _Note extends StatelessWidget {
+  const _Note({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+  @override
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 16, color: AppColors.muted)),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.muted))),
+      ]);
 }
