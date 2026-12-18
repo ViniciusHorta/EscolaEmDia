@@ -238,32 +238,53 @@ Deno.serve(async (req: Request) => {
     // Se a reserva voltou a sortear (replay não), usa o mix guardado: aqui é o mesmo que acabámos de enviar.
 
     // ---- Gerar (uma segunda tentativa se o JSON vier fora da distribuição pedida) ----
-    // Modelo: o do admin; se faltar, o segredo GEMINI_MODEL; por fim o valor por omissão.
+    // Modelos: o do admin; se faltar, o segredo GEMINI_MODEL; por fim o valor por omissão. Mais o de reserva (admin).
     const { data: configured } = await admin.rpc("ai_worksheet_model");
+    const { data: fallbackConfigured } = await admin.rpc("ai_worksheet_fallback_model");
     const model = (typeof configured === "string" && configured) || Deno.env.get("GEMINI_MODEL") || DEFAULT_MODEL;
+    const fallbackModel = typeof fallbackConfigured === "string" && fallbackConfigured !== model ? fallbackConfigured : null;
     const prompt = buildPrompt({ subject: subject.name, topic: topic.name, year: child.school_year, mix, content: contentName, details: cleanDetails });
-    // Novas tentativas como no admin, mas com orçamento curto (o responsável está à espera):
-    // erros temporários do Google (500/502/503/504, falta de ligação) e respostas fora da distribuição pedida.
+    // Novas tentativas como no admin, mas com orçamento curto (o responsável está à espera). Com modelo de reserva:
+    // 2 tentativas no principal e 2 na reserva (a quota é por modelo); sem reserva, 4 no principal.
+    // Repete em erros temporários (500/502/503/504, falta de ligação) e em respostas fora da distribuição pedida;
+    // quota (429) ou modelo inexistente (404) passam logo ao modelo seguinte.
     const RETRY_DELAYS_MS = [4000, 10000, 20000];
     const DEADLINE = Date.now() + 120_000;
+    const plan = fallbackModel ? [model, model, fallbackModel, fallbackModel] : [model, model, model, model];
     let content;
     let lastError = "";
-    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length && !content; attempt++) {
+    let usedModel = model;
+    let retries = 0;
+    for (let i = 0; i < plan.length && !content; i++) {
       const left = DEADLINE - Date.now();
       if (left < 15_000) break;
+      usedModel = plan[i];
       try {
-        content = normalizeGenerated(await callGemini(prompt, { apiKey, model, timeoutMs: Math.min(45_000, left - 2_000) }), mix);
+        content = normalizeGenerated(
+          await callGemini(prompt, { apiKey, model: usedModel, timeoutMs: Math.min(45_000, left - 2_000) }), mix);
       } catch (e) {
         lastError = (e as Error).message;
-        const temporary = e instanceof GeminiError && (e.status === 0 || [500, 502, 503, 504].includes(e.status));
+        const status = e instanceof GeminiError ? e.status : -1;
+        const temporary = status === 0 || [500, 502, 503, 504].includes(status);
+        const switchModel = status === 429 || status === 404;
         const invalidOutput = !(e instanceof GeminiError);
-        if (!temporary && !invalidOutput) break; // quota, chave, bloqueio: não insistir
-        if (temporary && attempt < RETRY_DELAYS_MS.length) {
-          console.warn(JSON.stringify({ requestId, code: "AI_RETRY", attempt: attempt + 1, detail: lastError.slice(0, 120) }));
-          await new Promise((r) => setTimeout(r, Math.min(RETRY_DELAYS_MS[attempt], Math.max(0, DEADLINE - Date.now() - 15_000))));
+        console.warn(JSON.stringify({ requestId, code: "AI_ATTEMPT_FAILED", model: usedModel, attempt: i + 1, status, detail: lastError.slice(0, 120) }));
+        if (!temporary && !switchModel && !invalidOutput) break; // chave, bloqueio: não insistir
+        const next = plan[i + 1];
+        if (next === undefined) break;
+        if (switchModel && next === usedModel) {
+          const j = plan.findIndex((m, k) => k > i && m !== usedModel);
+          if (j < 0) break;
+          i = j - 1; // salta as tentativas restantes do modelo sem quota
+          continue;
+        }
+        if (temporary && next === usedModel) {
+          await new Promise((r) => setTimeout(r, Math.min(RETRY_DELAYS_MS[Math.min(retries, 2)], Math.max(0, DEADLINE - Date.now() - 15_000))));
+          retries++;
         }
       }
     }
+    if (content) console.log(JSON.stringify({ requestId, code: "AI_GENERATED", model: usedModel }));
     if (!content) {
       await admin.rpc("ai_worksheet_fail", { p_request_id: reserved, p_error: lastError });
       console.error(JSON.stringify({ requestId, code: "AI_GENERATION_FAILED", detail: lastError.slice(0, 300) }));

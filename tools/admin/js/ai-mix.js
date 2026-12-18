@@ -5,7 +5,7 @@
   'use strict';
   const A = window.A, $ = A.$, esc = A.esc;
   const M = A.aiMix = {};
-  let rules = [], loadError = null, model = '';
+  let rules = [], loadError = null, model = '', fallback = '';
 
   const TYPES = [
     { key: 'mc', label: 'Escolha múltipla', short: 'EM' },
@@ -15,8 +15,8 @@
   ];
 
   M.load = async () => {
-    try { [rules, model] = await Promise.all([A.rpc('admin_list_ai_mix_rules'), A.rpc('admin_get_ai_model')]); rules = rules || []; model = model || ''; loadError = null; }
-    catch (e) { rules = []; loadError = `${e.message} — aplica as migrations 202612170001 e 202612180002.`; }
+    try { let m; [rules, m] = await Promise.all([A.rpc('admin_list_ai_mix_rules'), A.rpc('admin_get_ai_models')]); rules = rules || []; model = m?.model || ''; fallback = m?.fallback || ''; loadError = null; }
+    catch (e) { rules = []; loadError = `${e.message} — aplica as migrations 202612170001, 202612180002 e 202612180003.`; }
   };
 
   // Média esperada para n perguntas (pontos médios dos intervalos, normalizados).
@@ -49,9 +49,12 @@
         ${r.subjectId ? `<button class="sm danger" data-mix="del" data-id="${r.id}">Apagar</button>` : ''}</td></tr>`;
     box.innerHTML = `<section>
       <div class="field"><label for="aiModel">Modelo Gemini</label>
-        <div class="row"><input id="aiModel" value="${esc(model)}" maxlength="80" placeholder="gemini-3.5-flash-lite" style="max-width:320px">
-          <button id="aiModelSave" class="sm">Guardar modelo</button></div>
-        <p class="hint">Usado ao criar as fichas dos responsáveis. A chave da API fica só nos segredos do servidor.</p></div>
+        <div class="row"><input id="aiModel" value="${esc(model)}" maxlength="80" placeholder="gemini-3.5-flash-lite" style="max-width:320px"></div>
+        <label for="aiFallback" class="mt">Modelo de reserva (opcional)</label>
+        <div class="row"><input id="aiFallback" value="${esc(fallback)}" maxlength="80" placeholder="gemini-3.1-flash-lite" style="max-width:320px">
+          <button id="aiModelSave" class="sm">Guardar modelos</button></div>
+        <p class="hint">Usados ao criar as fichas dos responsáveis. Se o principal estiver sobrecarregado ou sem quota, passa-se ao de reserva (cada modelo tem a sua quota).
+          A chave da API fica só nos segredos do servidor.</p></div>
       <div style="overflow-x:auto"><table class="tbl">
       <thead><tr><th>Ano</th><th>Disciplina</th>${TYPES.map((t) => `<th>${esc(t.short)}</th>`).join('')}<th>Exemplo (12 perguntas)</th><th></th></tr></thead>
       <tbody>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((y) => byYear(y).map((r) => row(r, y)).join('')).join('')}</tbody></table></div>
@@ -114,7 +117,7 @@
   }
 
   async function saveModel() {
-    try { model = await A.rpc('admin_set_ai_model', { p_model: $('aiModel').value }); A.toast('ok', 'Modelo guardado.'); }
+    try { const m = await A.rpc('admin_set_ai_models', { p_model: $('aiModel').value, p_fallback: $('aiFallback').value }); model = m.model || ''; fallback = m.fallback || ''; A.toast('ok', 'Modelos guardados.'); }
     catch (e) { A.fail(e); }
   }
 
