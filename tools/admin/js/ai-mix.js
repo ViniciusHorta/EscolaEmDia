@@ -135,6 +135,8 @@
 
   async function saveKey(value) {
     if (value === undefined || (value !== '' && !value.trim())) return A.toast('err', 'Cola a chave primeiro.');
+    value = value.trim().replace(/^["']+|["']+$/g, '').trim();
+    if (value && !/^[A-Za-z0-9_.-]{20,200}$/.test(value)) return A.toast('err', 'A chave tem de ter 20 a 200 caracteres (letras, números, ponto, hífen, sublinhado), sem espaços no meio.');
     try { keyStatus = await A.rpc('admin_set_ai_api_key', { p_key: value }); M.render(); A.toast('ok', value ? 'Chave guardada.' : 'Chave removida.'); }
     catch (e) { A.fail(e); }
   }
