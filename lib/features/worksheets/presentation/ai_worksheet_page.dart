@@ -248,7 +248,7 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
         Wrap(spacing:10,runSpacing:10,children:[for(final n in options)ChoiceChip(
           label:Text('$n'),selected:count==n,onSelected:creating?null:(_)=>setState(()=>count=n))]),
         feedback(),
-        if(creating)notice('A criar a ficha de $name… pode demorar até um minuto. Não feches esta página.')
+        if(creating)notice('A criar a ficha de $name… pode demorar até dois minutos. Não feches esta página.')
         else ...[
           const SizedBox(height:24),
           AppButton(label:'Criar ficha com IA',icon:Icons.auto_awesome_rounded,loading:creating,onPressed:canCreate?create:null),

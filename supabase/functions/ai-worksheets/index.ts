@@ -242,14 +242,26 @@ Deno.serve(async (req: Request) => {
     const { data: configured } = await admin.rpc("ai_worksheet_model");
     const model = (typeof configured === "string" && configured) || Deno.env.get("GEMINI_MODEL") || DEFAULT_MODEL;
     const prompt = buildPrompt({ subject: subject.name, topic: topic.name, year: child.school_year, mix, content: contentName, details: cleanDetails });
+    // Novas tentativas como no admin, mas com orçamento curto (o responsável está à espera):
+    // erros temporários do Google (500/502/503/504, falta de ligação) e respostas fora da distribuição pedida.
+    const RETRY_DELAYS_MS = [4000, 10000, 20000];
+    const DEADLINE = Date.now() + 120_000;
     let content;
     let lastError = "";
-    for (let attempt = 0; attempt < 2 && !content; attempt++) {
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length && !content; attempt++) {
+      const left = DEADLINE - Date.now();
+      if (left < 15_000) break;
       try {
-        content = normalizeGenerated(await callGemini(prompt, { apiKey, model }), mix);
+        content = normalizeGenerated(await callGemini(prompt, { apiKey, model, timeoutMs: Math.min(45_000, left - 2_000) }), mix);
       } catch (e) {
         lastError = (e as Error).message;
-        if (e instanceof GeminiError && e.status !== 500 && e.status !== 503) break; // quota, chave, bloqueio: não insistir
+        const temporary = e instanceof GeminiError && (e.status === 0 || [500, 502, 503, 504].includes(e.status));
+        const invalidOutput = !(e instanceof GeminiError);
+        if (!temporary && !invalidOutput) break; // quota, chave, bloqueio: não insistir
+        if (temporary && attempt < RETRY_DELAYS_MS.length) {
+          console.warn(JSON.stringify({ requestId, code: "AI_RETRY", attempt: attempt + 1, detail: lastError.slice(0, 120) }));
+          await new Promise((r) => setTimeout(r, Math.min(RETRY_DELAYS_MS[attempt], Math.max(0, DEADLINE - Date.now() - 15_000))));
+        }
       }
     }
     if (!content) {
