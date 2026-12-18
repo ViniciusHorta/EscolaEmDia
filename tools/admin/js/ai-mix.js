@@ -5,7 +5,7 @@
   'use strict';
   const A = window.A, $ = A.$, esc = A.esc;
   const M = A.aiMix = {};
-  let rules = [], loadError = null, model = '', fallback = '';
+  let rules = [], loadError = null, model = '', fallback = '', keyStatus = { configured: false };
 
   const TYPES = [
     { key: 'mc', label: 'Escolha múltipla', short: 'EM' },
@@ -15,8 +15,8 @@
   ];
 
   M.load = async () => {
-    try { let m; [rules, m] = await Promise.all([A.rpc('admin_list_ai_mix_rules'), A.rpc('admin_get_ai_models')]); rules = rules || []; model = m?.model || ''; fallback = m?.fallback || ''; loadError = null; }
-    catch (e) { rules = []; loadError = `${e.message} — aplica as migrations 202612170001, 202612180002 e 202612180003.`; }
+    try { let m; [rules, m, keyStatus] = await Promise.all([A.rpc('admin_list_ai_mix_rules'), A.rpc('admin_get_ai_models'), A.rpc('admin_ai_api_key_status')]); rules = rules || []; model = m?.model || ''; fallback = m?.fallback || ''; loadError = null; }
+    catch (e) { rules = []; loadError = `${e.message} — aplica as migrations 202612170001, 202612180002, 202612180003 e 202612180004.`; }
   };
 
   // Média esperada para n perguntas (pontos médios dos intervalos, normalizados).
@@ -54,7 +54,15 @@
         <div class="row"><input id="aiFallback" value="${esc(fallback)}" maxlength="80" placeholder="gemini-3.1-flash-lite" style="max-width:320px">
           <button id="aiModelSave" class="sm">Guardar modelos</button></div>
         <p class="hint">Usados ao criar as fichas dos responsáveis. Se o principal estiver sobrecarregado ou sem quota, passa-se ao de reserva (cada modelo tem a sua quota).
-          A chave da API fica só nos segredos do servidor.</p></div>
+          </p></div>
+      <div class="field"><label for="aiKey">Chave da API Gemini</label>
+        <div class="row"><input id="aiKey" type="password" autocomplete="off" maxlength="200" placeholder="${keyStatus?.configured ? 'Colar uma chave nova para substituir' : 'Colar a chave (AIza…)'}" style="max-width:320px">
+          <button id="aiKeySave" class="sm">Guardar chave</button>
+          ${keyStatus?.configured ? '<button id="aiKeyDel" class="sm danger">Remover</button>' : ''}</div>
+        <p class="hint">${keyStatus?.configured
+          ? `Chave configurada aqui (termina em <b>${esc(keyStatus.last4 || '')}</b>). Nunca é mostrada de novo.`
+          : 'Nenhuma chave guardada aqui: usa-se o segredo <code>GEMINI_API_KEY</code> do servidor, se existir.'}
+          A chave fica guardada na base de dados deste projeto e só o servidor a lê.</p></div>
       <div style="overflow-x:auto"><table class="tbl">
       <thead><tr><th>Ano</th><th>Disciplina</th>${TYPES.map((t) => `<th>${esc(t.short)}</th>`).join('')}<th>Exemplo (12 perguntas)</th><th></th></tr></thead>
       <tbody>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((y) => byYear(y).map((r) => row(r, y)).join('')).join('')}</tbody></table></div>
@@ -121,10 +129,18 @@
     catch (e) { A.fail(e); }
   }
 
+  async function saveKey(value) {
+    if (value === undefined || (value !== '' && !value.trim())) return A.toast('err', 'Cola a chave primeiro.');
+    try { keyStatus = await A.rpc('admin_set_ai_api_key', { p_key: value }); M.render(); A.toast('ok', value ? 'Chave guardada.' : 'Chave removida.'); }
+    catch (e) { A.fail(e); }
+  }
+
   M.init = () => {
     $('aiMixBox').addEventListener('click', (ev) => {
       if (ev.target.id === 'aiMixAdd') return add();
       if (ev.target.id === 'aiModelSave') return saveModel();
+      if (ev.target.id === 'aiKeySave') return saveKey($('aiKey').value);
+      if (ev.target.id === 'aiKeyDel') return confirm('Remover a chave guardada? Passa a valer o segredo do servidor, se existir.') && saveKey('');
       const b = ev.target.closest('[data-mix]');
       if (!b) return;
       if (b.dataset.mix === 'edit') edit(Number(b.dataset.year), b.dataset.subject || null);

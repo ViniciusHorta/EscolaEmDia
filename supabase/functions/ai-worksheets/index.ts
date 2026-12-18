@@ -9,7 +9,7 @@
 //   POST /v1/children/:childId/ai-worksheets/drafts/:requestId/publish → { writtenAnswerMode? } cria a ficha e atribui à criança
 // O número de questões de cada tipo é sorteado aqui (ponderado pela regra do ano e da disciplina,
 // configurável no admin); o Gemini só escreve o conteúdo dessa distribuição.
-// Segredos: GEMINI_API_KEY (obrigatório), GEMINI_MODEL (opcional).
+// Chave: a do admin (app_secret_settings) ou, se faltar, o segredo GEMINI_API_KEY. GEMINI_MODEL é opcional.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createCors } from "../_shared/cors.ts";
 import { checkParentUnlock } from "../_shared/parent_unlock.ts";
@@ -195,7 +195,8 @@ Deno.serve(async (req: Request) => {
     const count = questionCount as number;
     const cleanDetails = sanitizeDetails(details);
 
-    const apiKey = Deno.env.get("GEMINI_API_KEY");
+    const { data: storedKey } = await admin.rpc("ai_worksheet_api_key");
+    const apiKey = (typeof storedKey === "string" && storedKey) || Deno.env.get("GEMINI_API_KEY");
     if (!apiKey) {
       console.error(JSON.stringify({ requestId, code: "GEMINI_API_KEY_MISSING" }));
       return fail(503, "AI_UNAVAILABLE");
