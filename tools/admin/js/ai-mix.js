@@ -48,6 +48,7 @@
       <td class="actions"><button class="sm secondary" data-mix="edit" data-year="${y}" data-subject="${r.subjectId || ''}">Editar</button>
         ${r.subjectId ? `<button class="sm danger" data-mix="del" data-id="${r.id}">Apagar</button>` : ''}</td></tr>`;
     box.innerHTML = `<section>
+      <h3>Modelo e chave da API</h3>
       <div class="field"><label for="aiModel">Modelo Gemini</label>
         <div class="row"><input id="aiModel" value="${esc(model)}" maxlength="80" placeholder="gemini-3.5-flash-lite" style="max-width:320px"></div>
         <label for="aiFallback" class="mt">Modelo de reserva (opcional)</label>
@@ -63,6 +64,9 @@
           ? `Chave configurada aqui (termina em <b>${esc(keyStatus.last4 || '')}</b>). Nunca é mostrada de novo.`
           : 'Nenhuma chave guardada aqui: usa-se o segredo <code>GEMINI_API_KEY</code> do servidor, se existir.'}
           A chave fica guardada na base de dados deste projeto e só o servidor a lê.</p></div>
+      <h3>Mistura de perguntas por ano e disciplina</h3>
+      <p class="hint">Quando um responsável cria uma ficha com IA, o app sorteia quantas perguntas saem de cada tipo dentro destes intervalos.
+        Há uma regra geral por ano e, se precisares, uma regra própria por disciplina. O máximo de perguntas, as fichas por dia (Premium) e a ficha de experiência (Free) estão em <b>Planos e limites</b>.</p>
       <div style="overflow-x:auto"><table class="tbl">
       <thead><tr><th>Ano</th><th>Disciplina</th>${TYPES.map((t) => `<th>${esc(t.short)}</th>`).join('')}<th>Exemplo (12 perguntas)</th><th></th></tr></thead>
       <tbody>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((y) => byYear(y).map((r) => row(r, y)).join('')).join('')}</tbody></table></div>
