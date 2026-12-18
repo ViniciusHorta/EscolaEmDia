@@ -77,6 +77,9 @@ class AuthService extends ChangeNotifier {
   static bool get appleAvailable => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   static Future<void>? _googleInit;
+  /// O SDK do Google no iOS põe um nonce no ID token; o Supabase exige o mesmo nonce (em bruto) ao validar.
+  /// Passamos ao Google o hash e ao Supabase o valor em bruto. Um por execução da app (o plugin só inicializa uma vez).
+  static final String _googleRawNonce = _randomNonce();
 
   /// Entra com Google. Devolve false se a pessoa cancelou.
   ///
@@ -100,6 +103,7 @@ class AuthService extends ChangeNotifier {
     await (_googleInit ??= google.initialize(
       clientId: defaultTargetPlatform == TargetPlatform.iOS ? GoogleSignInConfig.iosClientId : null,
       serverClientId: GoogleSignInConfig.webClientId,
+      nonce: sha256.convert(utf8.encode(_googleRawNonce)).toString(),
     ));
     final GoogleSignInAccount account;
     try {
@@ -113,7 +117,7 @@ class AuthService extends ChangeNotifier {
     }
     final idToken = account.authentication.idToken;
     if (idToken == null) throw const AuthException('Missing Google ID token', code: 'native_sign_in_failed');
-    await client.auth.signInWithIdToken(provider: OAuthProvider.google, idToken: idToken);
+    await client.auth.signInWithIdToken(provider: OAuthProvider.google, idToken: idToken, nonce: _googleRawNonce);
     return true;
   }
 
