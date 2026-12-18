@@ -13,6 +13,7 @@ import '../../billing/domain/billing_models.dart';
 import '../../billing/presentation/premium_paywall.dart';
 import '../../family/domain/family_models.dart';
 import '../data/worksheet_service.dart';
+import 'ai_worksheet_page.dart';
 import '../domain/worksheet_models.dart';
 
 class PrepareWorksheetPage extends StatefulWidget {
@@ -48,8 +49,12 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   /// Onde a criança responde às perguntas abertas: 'typed' (na app) ou 'paper' (no caderno).
   String writtenAnswerMode='typed';
   int step=1;
+  /// Página «Criar ficha com IA» aberta (só para crianças Premium).
+  bool aiMode=false;
   /// Plano e utilização de hoje da criança selecionada (null enquanto carrega ou se falhar).
   ChildDailyAccess? access;
+  /// Só para crianças Free: indica se ainda têm a ficha de experiência com IA.
+  AiWorksheetStatus? aiTrial;
   int generation=0;
   /// Lista «Outras propostas»: cada página tem 3 fichas Free e a seguir 5 Premium.
   static const freePerPage=3,premiumPerPage=5;
@@ -84,10 +89,14 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   }
   Future<void> loadAccess() async {
     final profile=child;if(profile==null)return;
-    setState(()=>access=null);
+    setState((){access=null;aiTrial=null;});
     try{
       final data=await widget.service.childAccess(profile.id);
       if(mounted&&child?.id==profile.id)setState(()=>access=data);
+      if(data!=null&&data.isFree){
+        final ai=await widget.service.aiStatus(profile.id);
+        if(mounted&&child?.id==profile.id&&ai!=null&&ai.trial&&ai.available)setState(()=>aiTrial=ai);
+      }
     }catch(_){/* Sem resumo: o servidor continua a aplicar os limites. */}
   }
   /// Motivo para mostrar a oferta em vez de disponibilizar (null = pode disponibilizar).
@@ -297,6 +306,12 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
 
   @override Widget build(BuildContext context){
     if(success)return confirmation();
+    if(aiMode&&child!=null){
+      return AiWorksheetPage(
+        key:ValueKey('ai-${child!.id}'),child:child!,service:widget.service,
+        initialSubjectId:subject?.id,initialTopicId:selectedTopics.firstOrNull,
+        onClose:()=>setState(()=>aiMode=false),onViewChild:widget.onViewChild);
+    }
     if(step==2&&worksheet!=null)return proposalPage();
     final ready=!busy&&!loading&&child!=null&&subject!=null&&selectedTopics.isNotEmpty;
     return shell(onBack:busy?null:widget.onClose,body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -307,12 +322,29 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
       const Text('Escolhe a disciplina e os temas do ano escolar para gerar uma proposta equilibrada e divertida.',
         style:TextStyle(fontSize:16,height:1.45,color:AppColors.muted)),
       sectionTitle('Educando'),
-      SingleChildScrollView(scrollDirection:Axis.horizontal,clipBehavior:Clip.none,child:Row(children:[
-        for(final profile in widget.children)Padding(padding:const EdgeInsets.only(right:12),child:_ChildOption(
+      // Todas as crianças visíveis: em ecrãs estreitos passam para a linha seguinte.
+      LayoutBuilder(builder:(context,constraints)=>Wrap(spacing:12,runSpacing:12,children:[
+        for(final profile in widget.children)ConstrainedBox(constraints:BoxConstraints(maxWidth:constraints.maxWidth),child:_ChildOption(
           child:profile,selected:child?.id==profile.id,
           onTap:busy||loading?null:(){if(child?.id==profile.id)return;setState(()=>child=profile);loadAccess();changeChild();})),
       ])),
       planNotice(),
+      if(access?.isPremium==true||aiTrial!=null)Padding(padding:const EdgeInsets.only(top:14),child:AppCard(
+        padding:const EdgeInsets.all(16),color:const Color(0xFFFFF3CC),
+        child:Row(children:[
+          const Icon(Icons.auto_awesome_rounded,color:AppColors.amber),
+          const SizedBox(width:12),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Criar ficha com IA',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700,color:AppColors.text)),
+            const SizedBox(height:2),
+            Text(aiTrial!=null
+              ? 'Experimenta grátis: ${aiTrial!.trialTotal} ficha${aiTrial!.trialTotal==1?'':'s'} com IA, até ${aiTrial!.maxQuestions} perguntas, feita${aiTrial!.trialTotal==1?'':'s'} à medida de ${child?.displayName??'a criança'}.'
+              : 'Perguntas sobre o tema que escolheres, feitas à medida de ${child?.displayName??'a criança'}.',
+              style:const TextStyle(fontSize:14,height:1.35,color:AppColors.text)),
+          ])),
+          const SizedBox(width:8),
+          FilledButton(onPressed:busy||loading?null:()=>setState(()=>aiMode=true),child:const Text('Criar')),
+        ]))),
       sectionTitle('Disciplina principal',trailing:const AppBadge(label:'Obrigatório',background:AppColors.amberSoft,color:AppColors.amber)),
       if(subjects.isEmpty&&!loading)Text(child==null?'O catálogo ainda não tem disciplinas disponíveis.':'Ainda não há fichas publicadas para o ${child!.schoolYear}.º ano.'),
       LayoutBuilder(builder:(context,constraints){
@@ -616,14 +648,15 @@ class _ChildOption extends StatelessWidget {
           CircleAvatar(radius:24,backgroundColor:context.area.tint,
             child:Text(ChildAvatars.emoji(child.avatarId),style:const TextStyle(fontSize:26))),
           const SizedBox(width:12),
-          Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Row(children:[
-              Text(child.displayName,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700,color:AppColors.text)),
+          Flexible(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(mainAxisSize:MainAxisSize.min,children:[
+              Flexible(child:Text(child.displayName,maxLines:1,overflow:TextOverflow.ellipsis,
+                style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700,color:AppColors.text))),
               PremiumCrown(isPremium:child.isPremium),
               if(selected)...[const SizedBox(width:6), Icon(Icons.verified_rounded,color:context.area.primary,size:20)],
             ]),
             Text('${child.schoolYear}.º Ano${selected?' • Selecionado':''}',style:const TextStyle(fontSize:14,color:AppColors.muted)),
-          ]),
+          ])),
         ]))),
     ));
 }

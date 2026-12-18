@@ -421,6 +421,7 @@ Deno.serve(async (req: Request) => {
             .select("subject_id", { count: "exact", head: true })
             .eq("worksheet_status", "published")
             .eq("is_latest", true)
+            .is("private_child_id", null) // fichas de IA são privadas da criança
             .eq("subject_id", r.id)
             .eq("school_year", year);
           return { id: r.id, ok: !countError && (count ?? 0) > 0, failed: !!countError };
@@ -451,6 +452,7 @@ Deno.serve(async (req: Request) => {
         .select("topic_ids")
         .eq("worksheet_status", "published")
         .eq("is_latest", true)
+        .is("private_child_id", null)
         .eq("subject_id", subjectId)
         .eq("school_year", year);
       if (usedError) return fail(503, "STORAGE_UNAVAILABLE");
@@ -474,6 +476,7 @@ Deno.serve(async (req: Request) => {
       .select("*")
       .eq("worksheet_status", "published")
       .eq("is_latest", true)
+      .is("private_child_id", null)
       .order("access_tier")
       .order("version_id")
       .limit(51);

@@ -161,14 +161,16 @@ class _ParentDashboardState extends State<ParentDashboard> {
     ]);
   }
 
-  Widget _childTabs() => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    clipBehavior: Clip.none,
-    child: Semantics(
-      label: 'Educandos',
-      child: Row(children: [
-        for (final child in widget.children) Padding(
-          padding: const EdgeInsets.only(right: 12),
+  // Todas as crianças ficam visíveis: em ecrãs estreitos passam para a linha seguinte (em vez de
+  // ficarem escondidas fora do ecrã numa lista horizontal).
+  Widget _childTabs() => Semantics(
+    label: 'Educandos',
+    child: LayoutBuilder(builder: (context, constraints) => Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        for (final child in widget.children) ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth),
           child: _ChildTab(
             child: child,
             pending: pendingFor(child.id),
@@ -176,8 +178,8 @@ class _ParentDashboardState extends State<ParentDashboard> {
             onTap: () => setState(() => selectedChildId = child.id),
           ),
         ),
-      ]),
-    ),
+      ],
+    )),
   );
 
   Widget _summaryBanner(BuildContext context, ChildProfile? child, List<PendingReview> rows) {
@@ -287,14 +289,15 @@ class _ChildTab extends StatelessWidget {
                 CircleAvatar(radius: 24, backgroundColor: selected ? Colors.white : context.area.tint,
                   child: Text(ChildAvatars.emoji(child.avatarId), style: const TextStyle(fontSize: 26))),
                 const SizedBox(width: 12),
-                Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(child.displayName, style: TextStyle(color: foreground, fontSize: 17, fontWeight: FontWeight.w700)),
+                    Flexible(child: Text(child.displayName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: foreground, fontSize: 17, fontWeight: FontWeight.w700))),
                     PremiumCrown(isPremium: child.isPremium),
                   ]),
                   Text('${child.schoolYear}.º Ano', style: TextStyle(
                     color: selected ? Colors.white.withValues(alpha: 0.85) : AppColors.muted, fontSize: 14)),
-                ]),
+                ])),
                 const SizedBox(width: 14),
                 Container(
                   constraints: const BoxConstraints(minWidth: 28),

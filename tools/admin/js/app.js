@@ -16,6 +16,7 @@
       // Secções que dependem de migrações mais recentes não impedem a ligação (mostram o erro na própria secção).
       await A.users.load();
       await A.notifications.load();
+      await A.aiMix.load();
       $('key').value = '';
       box.innerHTML = '';
       $('loginView').hidden = true;
@@ -47,6 +48,7 @@
     A.legal.render();
     A.users.render();
     A.notifications.render();
+    A.aiMix.render();
   }
 
   // Recarrega dados da base sem fechar o editor aberto.
@@ -147,6 +149,7 @@
   A.legal.init();
   A.users.init();
   A.notifications.init();
+  A.aiMix.init();
   A.gemini.init();
   A.pending.init();
 })();

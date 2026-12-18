@@ -38,6 +38,8 @@
       if (status === 'reports' && !w.openReportCount) return false;
       if ((status === 'free' || status === 'premium') && w.accessTier !== status) return false;
       if (status === 'overlimit' && !w.exceedsFreeLimit) return false;
+      if (status === 'private' && !w.privateChildId) return false;
+      if (status === 'catalogue' && w.privateChildId) return false;
       if (['published', 'draft', 'archived'].includes(status) && w.status !== status) return false;
       if (q) {
         const hay = A.norm([w.title, w.subjectName, ...(l.topicIds || []).map((id) => A.topic(id)?.name || '')].join(' '));
@@ -65,6 +67,7 @@
           <div class="meta">${esc(w.subjectName)} • ${l.schoolYear || '?'}.º Ano • ${topics.length ? topics.map(esc).join(', ') : '<i>sem tema</i>'}</div>
           <div class="badges">
             ${statusBadge(w)}
+            ${w.privateChildId ? '<span class="badge grey" title="Ficha gerada por IA para uma só criança. Não aparece no catálogo dos responsáveis.">🔒 Privada (IA)</span>' : ''}
             ${tierBadge(w)}
             ${w.exceedsFreeLimit ? '<span class="badge err" title="Ficha Free com mais perguntas do que o limite atual. Continua válida, mas uma nova versão só pode ser publicada dentro do limite (ou como Premium).">Acima do limite Free</span>' : ''}
             ${hasPendingDraft(w) ? '<span class="badge warn" title="Há alterações gravadas que os responsáveis ainda não veem">Rascunho por publicar</span>' : ''}
@@ -77,6 +80,7 @@
         </div>
         <div class="actions">
           <button class="sm" data-act="edit" data-id="${w.id}">Editar</button>
+          ${w.privateChildId ? `<button class="sm secondary" data-act="promote" data-id="${w.id}" title="Passa a fazer parte do catálogo, visível a todos os responsáveis">Promover ao catálogo</button>` : ''}
           ${w.status === 'archived'
             ? `<button class="sm secondary" data-act="publish" data-id="${w.id}" ${w.publishedVersionCount ? '' : 'disabled'}>Reativar</button>`
             : w.publishedVersionCount ? `<button class="sm secondary" data-act="archive" data-id="${w.id}">Arquivar</button>` : ''}
@@ -93,6 +97,16 @@
       await A.rpc('admin_set_worksheet_status', { p_id: id, p_status: status });
       await A.app.reload({ catalogue: false });
       A.toast('ok', status === 'archived' ? 'Ficha arquivada.' : 'Ficha reativada: volta a aparecer aos responsáveis.');
+    } catch (e) { A.fail(e); }
+  }
+
+  async function promote(id) {
+    const w = A.state.worksheets.find((x) => x.id === id);
+    if (!w || !confirm(`Promover «${w.title}» ao catálogo?\n\nDeixa de ser privada: passa a poder ser atribuída por qualquer responsável (${w.accessTier === 'free' ? 'Free' : 'Premium'}). Quem já a recebeu mantém-na.`)) return;
+    try {
+      await A.rpc('admin_promote_private_worksheet', { p_id: id });
+      await A.app.reload({ catalogue: false });
+      A.toast('ok', 'Ficha promovida ao catálogo.');
     } catch (e) { A.fail(e); }
   }
 
@@ -149,6 +163,7 @@
         archive: () => setStatus(id, 'archived'),
         publish: () => setStatus(id, 'published'),
         tier: () => toggleTier(id),
+        promote: () => promote(id),
         delete: () => remove(id),
         reports: () => A.reports.showForWorksheet(id),
       })[el.dataset.act]?.();

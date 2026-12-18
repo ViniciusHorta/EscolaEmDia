@@ -31,7 +31,7 @@ class FakeWorksheets extends WorksheetService {
   static void _none() {}
   final opened = <String>[];
   @override
-  Future<List<SchoolSubject>> subjects() async => const [SchoolSubject('s1', 'Matemática')];
+  Future<List<SchoolSubject>> subjects({int? schoolYear}) async => const [SchoolSubject('s1', 'Matemática')];
   @override
   Future<List<SchoolTopic>> topics(String subjectId, int year) async => const [fractions, tables];
   @override
