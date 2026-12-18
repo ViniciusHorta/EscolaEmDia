@@ -238,7 +238,9 @@ Deno.serve(async (req: Request) => {
     // Se a reserva voltou a sortear (replay não), usa o mix guardado: aqui é o mesmo que acabámos de enviar.
 
     // ---- Gerar (uma segunda tentativa se o JSON vier fora da distribuição pedida) ----
-    const model = Deno.env.get("GEMINI_MODEL") || DEFAULT_MODEL;
+    // Modelo: o do admin; se faltar, o segredo GEMINI_MODEL; por fim o valor por omissão.
+    const { data: configured } = await admin.rpc("ai_worksheet_model");
+    const model = (typeof configured === "string" && configured) || Deno.env.get("GEMINI_MODEL") || DEFAULT_MODEL;
     const prompt = buildPrompt({ subject: subject.name, topic: topic.name, year: child.school_year, mix, content: contentName, details: cleanDetails });
     let content;
     let lastError = "";

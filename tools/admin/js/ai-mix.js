@@ -5,7 +5,7 @@
   'use strict';
   const A = window.A, $ = A.$, esc = A.esc;
   const M = A.aiMix = {};
-  let rules = [], loadError = null;
+  let rules = [], loadError = null, model = '';
 
   const TYPES = [
     { key: 'mc', label: 'Escolha múltipla', short: 'EM' },
@@ -15,8 +15,8 @@
   ];
 
   M.load = async () => {
-    try { rules = (await A.rpc('admin_list_ai_mix_rules')) || []; loadError = null; }
-    catch (e) { rules = []; loadError = `${e.message} — aplica a migration 202612170001.`; }
+    try { [rules, model] = await Promise.all([A.rpc('admin_list_ai_mix_rules'), A.rpc('admin_get_ai_model')]); rules = rules || []; model = model || ''; loadError = null; }
+    catch (e) { rules = []; loadError = `${e.message} — aplica as migrations 202612170001 e 202612180002.`; }
   };
 
   // Média esperada para n perguntas (pontos médios dos intervalos, normalizados).
@@ -47,7 +47,12 @@
       <td class="small muted">${esc(example(r))}</td>
       <td class="actions"><button class="sm secondary" data-mix="edit" data-year="${y}" data-subject="${r.subjectId || ''}">Editar</button>
         ${r.subjectId ? `<button class="sm danger" data-mix="del" data-id="${r.id}">Apagar</button>` : ''}</td></tr>`;
-    box.innerHTML = `<section><div style="overflow-x:auto"><table class="tbl">
+    box.innerHTML = `<section>
+      <div class="field"><label for="aiModel">Modelo Gemini</label>
+        <div class="row"><input id="aiModel" value="${esc(model)}" maxlength="80" placeholder="gemini-3.5-flash-lite" style="max-width:320px">
+          <button id="aiModelSave" class="sm">Guardar modelo</button></div>
+        <p class="hint">Usado ao criar as fichas dos responsáveis. A chave da API fica só nos segredos do servidor.</p></div>
+      <div style="overflow-x:auto"><table class="tbl">
       <thead><tr><th>Ano</th><th>Disciplina</th>${TYPES.map((t) => `<th>${esc(t.short)}</th>`).join('')}<th>Exemplo (12 perguntas)</th><th></th></tr></thead>
       <tbody>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((y) => byYear(y).map((r) => row(r, y)).join('')).join('')}</tbody></table></div>
       <div class="row mt"><button id="aiMixAdd" class="sm secondary">+ Regra para uma disciplina</button></div></section>`;
@@ -108,9 +113,15 @@
     catch (e) { A.fail(e); }
   }
 
+  async function saveModel() {
+    try { model = await A.rpc('admin_set_ai_model', { p_model: $('aiModel').value }); A.toast('ok', 'Modelo guardado.'); }
+    catch (e) { A.fail(e); }
+  }
+
   M.init = () => {
     $('aiMixBox').addEventListener('click', (ev) => {
       if (ev.target.id === 'aiMixAdd') return add();
+      if (ev.target.id === 'aiModelSave') return saveModel();
       const b = ev.target.closest('[data-mix]');
       if (!b) return;
       if (b.dataset.mix === 'edit') edit(Number(b.dataset.year), b.dataset.subject || null);
