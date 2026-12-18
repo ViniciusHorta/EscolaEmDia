@@ -76,7 +76,7 @@
   // ---------- Rotas no endereço (#/…) ----------
   // #/fichas, #/fichas/nova, #/fichas/<id>, #/temas, #/cobertura, #/cobertura/<disciplina>/<ano>,
   // #/imagens, #/migrar, #/gemini, #/relatos, #/documentos, #/planos, #/responsaveis. Funciona também a abrir o ficheiro do disco.
-  const SLUG = { worksheets: 'fichas', topics: 'temas', coverage: 'cobertura', pending: 'imagens', migrate: 'migrar', gemini: 'gemini', reports: 'relatos', legal: 'documentos', plans: 'planos', notifications: 'avisos', users: 'responsaveis' };
+  const SLUG = { worksheets: 'fichas', topics: 'temas', coverage: 'cobertura', pending: 'imagens', migrate: 'migrar', gemini: 'gemini', parentai: 'ia-responsaveis', reports: 'relatos', legal: 'documentos', plans: 'planos', notifications: 'avisos', users: 'responsaveis' };
   const TAB = Object.fromEntries(Object.entries(SLUG).map(([t, s]) => [s, t]));
   let routing = false;
 

@@ -54,7 +54,8 @@
       <button data-tab="legal">📄 Documentos legais</button>
       <button data-tab="plans">⚙️ Planos e limites</button>
       <button data-tab="notifications">🔔 Avisos</button>
-      <button data-tab="gemini">✨ IA (Gemini e imagens)</button>
+      <button data-tab="gemini">✨ IA do admin (fichas e imagens)</button>
+      <button data-tab="parentai">👨‍👧 IA dos responsáveis</button>
       <div class="group">Utilizadores</div>
       <button data-tab="users">👨‍👩‍👧 Responsáveis <span id="userCount" class="count grey" hidden></span></button>
     </nav>
@@ -222,16 +223,22 @@
 
     <!-- IA: Gemini (texto) e Pollinations (imagens) -->
     <div id="tab-gemini" class="tab" hidden>
-      <div class="page-head"><h2>IA</h2></div>
+      <div class="page-head"><h2>IA do admin</h2></div>
+      <p class="hint">Para o teu trabalho neste painel (criar fichas e imagens). Fica guardado só neste navegador.
+        As configurações da IA que os responsáveis usam no app estão em <b>IA dos responsáveis</b>.</p>
       <h3>✨ Gemini (fichas)</h3>
       <p class="hint">Gera fichas a partir da Cobertura (botão <b>✨ IA</b> em cada conteúdo). Token, modelo e limites ficam guardados neste navegador.</p>
       <div id="geminiBox"></div>
       <h3>🎨 Pollinations (imagens)</h3>
       <p class="hint">Gera as imagens das perguntas no editor (botão <b>✨ Gerar imagem com IA</b> nas perguntas com pedido de imagem). Chave, modelo e limite ficam guardados neste navegador.</p>
       <div id="imagesBox"></div>
-      <h3>👨‍👧 Fichas por IA dos responsáveis (Premium)</h3>
-      <p class="hint">Quando um responsável cria uma ficha com IA para uma criança Premium, o app sorteia quantas perguntas saem de cada tipo dentro destes intervalos.
-        Há uma regra geral por ano e, se precisares, uma regra própria por disciplina. O máximo de perguntas e as fichas por dia estão em <b>Planos e limites</b>.</p>
+    </div>
+
+    <!-- IA que os responsáveis usam no app -->
+    <div id="tab-parentai" class="tab" hidden>
+      <div class="page-head"><h2>IA dos responsáveis</h2></div>
+      <p class="hint">Fichas que os responsáveis criam com IA no app (Premium, mais uma ficha de experiência no plano Free). Tudo aqui fica guardado no servidor e vale para todos.
+        Não tem a ver com a IA que usas neste painel, em <b>IA do admin</b>.</p>
       <div id="aiMixBox"></div>
     </div>
 
