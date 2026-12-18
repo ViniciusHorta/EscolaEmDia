@@ -53,6 +53,8 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   bool aiMode=false;
   /// Plano e utilização de hoje da criança selecionada (null enquanto carrega ou se falhar).
   ChildDailyAccess? access;
+  /// Só para crianças Free: indica se ainda têm a ficha de experiência com IA.
+  AiWorksheetStatus? aiTrial;
   int generation=0;
   /// Lista «Outras propostas»: cada página tem 3 fichas Free e a seguir 5 Premium.
   static const freePerPage=3,premiumPerPage=5;
@@ -87,10 +89,14 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
   }
   Future<void> loadAccess() async {
     final profile=child;if(profile==null)return;
-    setState(()=>access=null);
+    setState((){access=null;aiTrial=null;});
     try{
       final data=await widget.service.childAccess(profile.id);
       if(mounted&&child?.id==profile.id)setState(()=>access=data);
+      if(data!=null&&data.isFree){
+        final ai=await widget.service.aiStatus(profile.id);
+        if(mounted&&child?.id==profile.id&&ai!=null&&ai.trial&&ai.available)setState(()=>aiTrial=ai);
+      }
     }catch(_){/* Sem resumo: o servidor continua a aplicar os limites. */}
   }
   /// Motivo para mostrar a oferta em vez de disponibilizar (null = pode disponibilizar).
@@ -323,7 +329,7 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
           onTap:busy||loading?null:(){if(child?.id==profile.id)return;setState(()=>child=profile);loadAccess();changeChild();})),
       ])),
       planNotice(),
-      if(access?.isPremium==true)Padding(padding:const EdgeInsets.only(top:14),child:AppCard(
+      if(access?.isPremium==true||aiTrial!=null)Padding(padding:const EdgeInsets.only(top:14),child:AppCard(
         padding:const EdgeInsets.all(16),color:const Color(0xFFFFF3CC),
         child:Row(children:[
           const Icon(Icons.auto_awesome_rounded,color:AppColors.amber),
@@ -331,7 +337,9 @@ class _PrepareWorksheetPageState extends State<PrepareWorksheetPage> {
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             const Text('Criar ficha com IA',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700,color:AppColors.text)),
             const SizedBox(height:2),
-            Text('Até 12 perguntas sobre o tema que escolheres, feitas à medida de ${child?.displayName??'a criança'}. 1 por dia.',
+            Text(aiTrial!=null
+              ? 'Experimenta grátis: ${aiTrial!.trialTotal} ficha${aiTrial!.trialTotal==1?'':'s'} com IA, até ${aiTrial!.maxQuestions} perguntas, feita${aiTrial!.trialTotal==1?'':'s'} à medida de ${child?.displayName??'a criança'}.'
+              : 'Perguntas sobre o tema que escolheres, feitas à medida de ${child?.displayName??'a criança'}.',
               style:const TextStyle(fontSize:14,height:1.35,color:AppColors.text)),
           ])),
           const SizedBox(width:8),

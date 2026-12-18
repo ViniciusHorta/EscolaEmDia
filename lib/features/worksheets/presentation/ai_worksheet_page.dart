@@ -164,9 +164,13 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
   String? get availabilityText{
     final current=status;
     if(current==null)return null;
+    if(current.trial){
+      if(current.available||current.draft!=null)return null;
+      return 'Já usaste a ficha de experiência com IA. Com o Premium crias uma por dia para ${widget.child.displayName}.';
+    }
     if(!current.isPremium)return 'As fichas criadas por IA são só para crianças com Premium.';
     if(!current.available&&current.draft!=null)return null;
-    if(!current.available)return 'Já criaste uma ficha com IA hoje para ${widget.child.displayName}. Amanhã podes criar outra.';
+    if(!current.available)return 'Já usaste as fichas com IA de hoje para ${widget.child.displayName}. Amanhã podes criar mais.';
     return null;
   }
 
@@ -184,7 +188,7 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
     return shell(body:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Wrap(spacing:8,runSpacing:8,children:[
         AppBadge(label:'Para $name • ${widget.child.schoolYear}.º ano',icon:Icons.workspace_premium_rounded,background:context.area.soft,color:AppColors.text),
-        const AppBadge(label:'Premium',icon:Icons.auto_awesome_rounded,background:Color(0xFFFFF3CC),color:AppColors.amber),
+        AppBadge(label:status?.trial==true?'Experiência grátis':'Premium',icon:Icons.auto_awesome_rounded,background:const Color(0xFFFFF3CC),color:AppColors.amber),
       ]),
       const SizedBox(height:16),
       const Text('Cria uma ficha só para esta criança',style:TextStyle(fontSize:28,height:1.2,fontWeight:FontWeight.w800,color:AppColors.text)),
@@ -249,7 +253,9 @@ class _AiWorksheetPageState extends State<AiWorksheetPage> {
           const SizedBox(height:24),
           AppButton(label:'Criar ficha com IA',icon:Icons.auto_awesome_rounded,loading:creating,onPressed:canCreate?create:null),
           const SizedBox(height:6),
-          Text('Podes criar ${status?.dailyLimit??1} ficha${(status?.dailyLimit??1)==1?'':'s'} por dia para cada criança.',textAlign:TextAlign.center,
+          Text(status?.trial==true
+            ? 'Experiência grátis: ${status!.trialTotal} ficha${status!.trialTotal==1?'':'s'} com IA, até ${status!.maxQuestions} perguntas. Com o Premium crias uma por dia.'
+            : 'Podes criar ${status?.dailyLimit??1} ficha${(status?.dailyLimit??1)==1?'':'s'} por dia para cada criança.',textAlign:TextAlign.center,
             style:const TextStyle(fontSize:14,color:AppColors.muted)),
         ],
       ],

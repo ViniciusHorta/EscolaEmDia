@@ -57,10 +57,13 @@ class AiDraftSummary {
 
 /// Estado das fichas criadas por IA para uma criança (vaga do dia, máximo de perguntas, rascunho por rever).
 class AiWorksheetStatus {
-  const AiWorksheetStatus({required this.plan,required this.maxQuestions,required this.dailyLimit,required this.usedToday,required this.available,this.draft});
+  const AiWorksheetStatus({required this.plan,required this.maxQuestions,required this.dailyLimit,required this.usedToday,required this.available,this.draft,this.trial=false,this.trialTotal=0,this.trialUsed=0});
   final String plan;
   final int maxQuestions,dailyLimit,usedToday;
   final bool available;
+  /// Plano Free com ficha de experiência ligada (limite no admin): conta no total, não por dia.
+  final bool trial;
+  final int trialTotal,trialUsed;
   /// Ficha já gerada que o responsável ainda não disponibilizou à criança.
   final AiDraftSummary? draft;
   bool get isPremium => plan=='premium';
@@ -70,7 +73,8 @@ class AiWorksheetStatus {
     final max=n(value['maxQuestions']),limit=n(value['dailyLimit']);
     if(max==null||limit==null)return null;
     return AiWorksheetStatus(plan:value['plan'] as String,maxQuestions:max,dailyLimit:limit,
-      usedToday:n(value['usedToday']) ?? 0,available:value['available']==true,draft:AiDraftSummary.tryParse(value['draft']));
+      usedToday:n(value['usedToday']) ?? 0,available:value['available']==true,draft:AiDraftSummary.tryParse(value['draft']),
+      trial:value['trial']==true,trialTotal:n(value['trialTotal']) ?? 0,trialUsed:n(value['trialUsed']) ?? 0);
   }
 }
 

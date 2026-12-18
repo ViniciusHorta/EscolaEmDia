@@ -10,11 +10,12 @@ import 'package:escola_em_dia/features/worksheets/presentation/ai_worksheet_page
 const child = ChildProfile(id: 'c1', familyId: 'f1', displayName: 'Rita', schoolYear: 5, avatarId: 'fox', plan: 'premium');
 
 class FakeAi extends WorksheetService {
-  FakeAi({this.available = true, this.failWith, this.draft}) : super(SupabaseClient('http://localhost:1', 'k',
+  FakeAi({this.available = true, this.failWith, this.draft, this.trial = false}) : super(SupabaseClient('http://localhost:1', 'k',
     authOptions: const AuthClientOptions(autoRefreshToken: false)), parentToken: _token, onParentLocked: _none);
   static String? _token() => 'x';
   static void _none() {}
   final bool available;
+  final bool trial;
   final WorksheetException? failWith;
   final AiDraftSummary? draft;
   final requests = <Map<String, Object?>>[];
@@ -28,7 +29,8 @@ class FakeAi extends WorksheetService {
   Future<List<TopicContent>> aiContents(String childId, String topicId) async => const [TopicContent('k1', 'Frações equivalentes')];
   @override
   Future<AiWorksheetStatus?> aiStatus(String childId) async => AiWorksheetStatus(
-    plan: 'premium', maxQuestions: 12, dailyLimit: 1, usedToday: available ? 0 : 1, available: available, draft: draft);
+    plan: trial ? 'free' : 'premium', maxQuestions: trial ? 6 : 12, dailyLimit: 1, usedToday: available ? 0 : 1,
+    available: available, draft: draft, trial: trial, trialTotal: 1, trialUsed: available ? 0 : 1);
   @override
   Future<AiWorksheetResult> createAiWorksheet(String childId, {required String subjectId, required String topicId,
       required int questionCount, required String requestId, String? contentId, String? details}) async {
@@ -156,10 +158,29 @@ void main() {
     await tester.pumpWidget(app(service));
     await tester.pumpAndSettle();
     expect(find.textContaining('Tens uma ficha por rever'), findsOneWidget);
-    expect(find.textContaining('Já criaste uma ficha com IA hoje'), findsNothing);
+    expect(find.textContaining('Já usaste as fichas com IA de hoje'), findsNothing);
     await tester.tap(find.text('Rever a ficha'));
     await tester.pumpAndSettle();
     expect(find.text('Confere a ficha antes de a enviar'), findsOneWidget);
+  });
+
+  testWidgets('Plano Free: ficha de experiência com máximo do plano Free', (tester) async {
+    _tallView(tester);
+    final service = FakeAi(trial: true);
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    expect(find.text('Experiência grátis'), findsOneWidget);
+    expect(find.textContaining('Experiência grátis: 1 ficha com IA, até 6 perguntas'), findsOneWidget);
+    expect(find.text('7'), findsNothing);
+    expect(find.text('6'), findsOneWidget);
+  });
+
+  testWidgets('Plano Free: experiência já usada mostra o convite ao Premium', (tester) async {
+    _tallView(tester);
+    final service = FakeAi(trial: true, available: false);
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Já usaste a ficha de experiência com IA'), findsOneWidget);
   });
 
   testWidgets('Sem vaga hoje: avisa e não deixa criar', (tester) async {
@@ -169,7 +190,7 @@ void main() {
     final service = FakeAi(available: false);
     await tester.pumpWidget(app(service));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Já criaste uma ficha com IA hoje'), findsOneWidget);
+    expect(find.textContaining('Já usaste as fichas com IA de hoje'), findsOneWidget);
     await tester.tap(find.text('Matemática'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Frações'));
