@@ -21,6 +21,7 @@ class FakeAi extends WorksheetService {
   final requests = <Map<String, Object?>>[];
   final saved = <Map<String, dynamic>>[];
   final published = <String>[];
+  final discarded = <String>[];
   @override
   Future<List<SchoolSubject>> subjects({int? schoolYear}) async => const [SchoolSubject('s1', 'Matemática')];
   @override
@@ -41,7 +42,7 @@ class FakeAi extends WorksheetService {
   }
   @override
   Future<AiWorksheetDraft> aiDraft(String childId, String requestId) async => AiWorksheetDraft(
-    requestId: requestId, title: 'Frações — ficha IA', status: 'ready', mix: const AiMix(choice: 1, trueFalse: 1, short: 1),
+    requestId: requestId, title: 'Frações — ficha IA', status: 'ready', discardFree: true, mix: const AiMix(choice: 1, trueFalse: 1, short: 1),
     subjectName: 'Matemática', topicName: 'Frações', content: {
       'instructions': 'Vamos praticar!',
       'questions': [
@@ -53,6 +54,11 @@ class FakeAi extends WorksheetService {
   @override
   Future<void> saveAiDraft(String childId, String requestId, {required String title, required Map<String, dynamic> content}) async {
     saved.add({'title': title, 'content': content});
+  }
+  @override
+  Future<bool> discardAiDraft(String childId, String requestId) async {
+    discarded.add(requestId);
+    return true;
   }
   @override
   Future<AiMix> publishAiDraft(String childId, String requestId, {String writtenAnswerMode = 'typed'}) async {
@@ -162,6 +168,24 @@ void main() {
     await tester.tap(find.text('Rever a ficha'));
     await tester.pumpAndSettle();
     expect(find.text('Confere a ficha antes de a enviar'), findsOneWidget);
+  });
+
+  testWidgets('Descartar o rascunho pede confirmação, não disponibiliza e volta ao formulário', (tester) async {
+    _tallView(tester);
+    final service = FakeAi(available: false, draft: const AiDraftSummary(requestId: 'r9', title: 'Frações — ficha IA'));
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rever a ficha'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Descartar e gerar outra (grátis)'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Descartar e gerar outra (grátis)'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('não gasta crédito'), findsOneWidget);
+    await tester.tap(find.text('Descartar'));
+    await tester.pumpAndSettle();
+    expect(service.discarded, ['r9']);
+    expect(service.published, isEmpty);
+    expect(find.text('Confere a ficha antes de a enviar'), findsNothing);
   });
 
   testWidgets('Plano Free: ficha de experiência com máximo do plano Free', (tester) async {
