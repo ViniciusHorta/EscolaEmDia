@@ -102,8 +102,10 @@ class AiWorksheetResult {
 
 /// Ficha gerada, para o responsável rever e corrigir antes de a disponibilizar.
 class AiWorksheetDraft {
-  const AiWorksheetDraft({required this.requestId,required this.title,required this.status,required this.content,required this.mix,this.subjectName,this.topicName,this.contentName});
+  const AiWorksheetDraft({required this.requestId,required this.title,required this.status,required this.content,required this.mix,this.subjectName,this.topicName,this.contentName,this.discardFree=false});
   final String requestId,title,status;
+  /// Descartar este rascunho não gasta crédito (o primeiro da janela: dia, ou ficha de experiência).
+  final bool discardFree;
   /// Mesmo formato das fichas: {instructions?, text?, questions:[…]}.
   final Map content;
   final AiMix mix;
@@ -113,7 +115,7 @@ class AiWorksheetDraft {
     if(value is! Map||value['requestId'] is! String||value['content'] is! Map||value['content']['questions'] is! List)return null;
     return AiWorksheetDraft(requestId:value['requestId'] as String,title:'${value['title']??'Ficha com IA'}',status:'${value['status']}',
       content:value['content'] as Map,mix:AiMix.parse(value['mix']),subjectName:value['subjectName'] as String?,
-      topicName:value['topicName'] as String?,contentName:value['contentName'] as String?);
+      topicName:value['topicName'] as String?,contentName:value['contentName'] as String?,discardFree:value['discardFree']==true);
   }
 }
 

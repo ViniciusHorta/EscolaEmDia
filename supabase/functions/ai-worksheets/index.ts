@@ -5,6 +5,7 @@
 //                                                        contentId?, details? (texto livre, até 500 caracteres) }
 //        gera o RASCUNHO (ainda não chega à criança) e devolve { requestId, mix }
 //   GET  /v1/children/:childId/ai-worksheets/drafts/:requestId          → rascunho para rever
+//   POST /v1/children/:childId/ai-worksheets/drafts/:requestId/discard → descarta o rascunho (o 1.º do dia não gasta crédito)
 //   PUT  /v1/children/:childId/ai-worksheets/drafts/:requestId          → { title, content } corrigido pelo responsável
 //   POST /v1/children/:childId/ai-worksheets/drafts/:requestId/publish → { writtenAnswerMode? } cria a ficha e atribui à criança
 // O número de questões de cada tipo é sorteado aqui (ponderado pela regra do ano e da disciplina,
@@ -66,10 +67,10 @@ Deno.serve(async (req: Request) => {
   const path = url.pathname
     .replace(/^\/functions\/v1(?=\/)/, "")
     .replace(/^\/ai-worksheets(?=\/|$)/, "");
-  const route = /^\/v1\/children\/([^/]+)\/ai-worksheets(?:\/(status|contents)|\/drafts\/([^/]+)(\/publish)?)?$/.exec(path);
+  const route = /^\/v1\/children\/([^/]+)\/ai-worksheets(?:\/(status|contents)|\/drafts\/([^/]+)(\/publish|\/discard)?)?$/.exec(path);
   const draftId = route?.[3];
   const operation = !route ? "unknown" : route[2] === "status" ? "status" : route[2] === "contents" ? "contents"
-    : draftId ? (route[4] ? "draft-publish" : req.method === "PUT" ? "draft-save" : "draft-get") : "create";
+    : draftId ? (route[4] === "/discard" ? "draft-discard" : route[4] ? "draft-publish" : req.method === "PUT" ? "draft-save" : "draft-get") : "create";
   const corsPolicy = createCors(req, { methods: "GET, POST, PUT, OPTIONS", parentUnlock: true, retryAfter: false });
   const reply = (status: number, body: unknown, code?: string) => {
     console.info(JSON.stringify({ requestId, domain: "ai-worksheets", operation, status, ...(code ? { code } : {}) }));
@@ -85,7 +86,7 @@ Deno.serve(async (req: Request) => {
   if (!corsPolicy.allowed) return fail(403, "ORIGIN_NOT_ALLOWED");
   if (corsPolicy.preflightResponse) return corsPolicy.preflightResponse;
   if (operation === "unknown") return fail(404, "ROUTE_NOT_FOUND");
-  const expectedMethod = operation === "create" || operation === "draft-publish" ? "POST" : operation === "draft-save" ? "PUT" : "GET";
+  const expectedMethod = operation === "create" || operation === "draft-publish" || operation === "draft-discard" ? "POST" : operation === "draft-save" ? "PUT" : "GET";
   if (req.method !== expectedMethod) return fail(405, "METHOD_NOT_ALLOWED");
   const childId = route![1];
   if (!uuid.test(childId) || (draftId !== undefined && !uuid.test(draftId))) return fail(400, "INVALID_REQUEST");
@@ -164,6 +165,13 @@ Deno.serve(async (req: Request) => {
         if (saveError || !saved) return fail(503, "STORAGE_UNAVAILABLE");
         if (saved.error) return fail(statusOf[saved.error] ?? 400, saved.error);
         return reply(200, { requestId: draftId, title, content });
+      }
+      if (operation === "draft-discard") {
+        const { data: discarded, error: discardError } = await admin.rpc("ai_worksheet_discard", {
+          p_actor_id: user.id, p_request_id: draftId });
+        if (discardError || !discarded) return fail(503, "STORAGE_UNAVAILABLE");
+        if (discarded.error) return fail(statusOf[discarded.error] ?? 400, discarded.error);
+        return reply(200, { requestId: draftId, refunded: discarded.refunded === true });
       }
       // draft-publish
       const body = (await readJson(1024)) ?? {};

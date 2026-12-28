@@ -193,6 +193,40 @@ class _AiDraftReviewPageState extends State<AiDraftReviewPage> {
     widget.onClose();
   }
 
+  /// Deita fora a ficha por disponibilizar para o responsável gerar outra. O primeiro descarte não gasta crédito.
+  Future<void> discardDraft() async {
+    if (busy) return;
+    final free = widget.draft.discardFree;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Descartar esta ficha?'),
+        content: Text(free
+            ? 'A ficha é apagada e não chega à criança. Este descarte não gasta crédito: podes gerar outra logo a seguir.'
+            : 'A ficha é apagada e não chega à criança. Atenção: já usaste o descarte gratuito, por isso esta ficha conta como gerada.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Manter')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Descartar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final refunded = await widget.service.discardAiDraft(widget.child.id, widget.draft.requestId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(refunded ? 'Ficha descartada. Não gastaste crédito.' : 'Ficha descartada.')));
+      widget.onClose();
+    } on WorksheetException catch (failure) {
+      if (mounted) setState(() => error = failure.message);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> removeQuestion(int index) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -362,6 +396,9 @@ class _AiDraftReviewPageState extends State<AiDraftReviewPage> {
               AppButton(label: 'Disponibilizar para $name', icon: Icons.send_rounded, loading: busy, onPressed: busy ? null : publish),
               const SizedBox(height: 10),
               AppButton(label: 'Guardar alterações', variant: AppButtonVariant.neutral, onPressed: busy || !dirty ? null : saveOnly),
+              const SizedBox(height: 10),
+              AppButton(label: widget.draft.discardFree ? 'Descartar e gerar outra (grátis)' : 'Descartar e gerar outra',
+                  icon: Icons.refresh_rounded, variant: AppButtonVariant.neutral, onPressed: busy ? null : discardDraft),
             ]))))),
           ),
         ]),

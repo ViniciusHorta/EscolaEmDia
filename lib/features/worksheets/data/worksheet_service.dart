@@ -64,6 +64,13 @@ class WorksheetService {
       method:HttpMethod.put,body:{'title':title,'content':content});
     if(result['requestId']!=requestId)throw const WorksheetException('Não foi possível confirmar as alterações. Tenta novamente.');
   }
+  /// Descarta o rascunho por disponibilizar. Devolve true se não gastou crédito (primeiro descarte da janela).
+  Future<bool> discardAiDraft(String childId,String requestId) async {
+    final result=await _request('/v1/children/$childId/ai-worksheets/drafts/$requestId/discard',function:'ai-worksheets',
+      method:HttpMethod.post,body:const {});
+    if(result['requestId']!=requestId)throw const WorksheetException('Não foi possível descartar a ficha. Tenta novamente.');
+    return result['refunded']==true;
+  }
   /// Cria a ficha a partir do rascunho (já corrigido) e atribui-a à criança.
   Future<AiMix> publishAiDraft(String childId,String requestId,{String writtenAnswerMode='typed'}) async {
     final result=await _request('/v1/children/$childId/ai-worksheets/drafts/$requestId/publish',function:'ai-worksheets',
